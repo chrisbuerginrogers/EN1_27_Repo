@@ -1,0 +1,946 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Atom Matrix Live Dashboard</title>
+<style>
+  :root {
+    --bg: #ece2cc; --panel: #f6efdf; --panel2: #e9dec6; --line: #d2c3a2; --text: #2b2619; --muted: #7b6f58;
+    --x: #1f6fd1; --y: #d97706; --z: #0f9d6a; --accent: #1f6fd1; --bad: #c0392b; --hi: #1f9d6b;
+    --io: #1f6fd1; --sensor: #8e5bd0; --cam: #d6336c; --power: #c0392b; --ui: #0f9d6a; --na: #b9ad92;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  header { display: flex; align-items: center; gap: 14px; padding: 10px 18px; border-bottom: 1px solid var(--line); background: var(--panel); position: sticky; top: 0; z-index: 5; flex-wrap: wrap; }
+  header h1 { font-size: 16px; margin: 0; font-weight: 650; letter-spacing: .2px; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--na); display: inline-block; margin-right: 6px; }
+  .dot.on { background: var(--hi); box-shadow: 0 0 8px var(--hi); }
+  .dot.busy { background: var(--y); }
+  .spacer { flex: 1; }
+  button, select, input[type=color] { background: var(--panel2); color: var(--text); border: 1px solid var(--line); border-radius: 7px; padding: 6px 12px; font: inherit; cursor: pointer; }
+  button:hover { border-color: var(--accent); }
+  button.primary { background: var(--accent); color: #fff; border-color: var(--accent); font-weight: 650; }
+  button:disabled { opacity: .45; cursor: default; }
+  input[type=color] { padding: 0; width: 38px; height: 30px; }
+  main { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(320px, 1fr) minmax(300px, .95fr); gap: 14px; padding: 14px 18px 30px; }
+  @media (max-width: 1300px) { main { grid-template-columns: minmax(0,1fr) minmax(300px, 420px); } }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+  .col { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; min-width: 0; }
+  .card h2 { margin: 0 0 8px; font-size: 12px; font-weight: 650; color: var(--muted); text-transform: uppercase; letter-spacing: .8px; display: flex; align-items: center; gap: 10px; }
+  .card h2 .r { margin-left: auto; text-transform: none; letter-spacing: 0; font-weight: 500; }
+  .chart { position: relative; height: 190px; }
+  .chart.tall { height: 230px; }
+  .chart canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .row { display: flex; gap: 14px; flex-wrap: wrap; align-items: center; }
+  .stat { min-width: 90px; }
+  .stat .v { font-size: 26px; font-weight: 650; font-variant-numeric: tabular-nums; line-height: 1.1; }
+  .stat .l { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .6px; }
+  .bar { height: 8px; background: var(--panel2); border-radius: 5px; overflow: hidden; margin-top: 6px; width: 160px; }
+  .bar > i { display: block; height: 100%; background: var(--hi); width: 0; transition: width .3s; }
+  .att { display: flex; gap: 14px; align-items: center; }
+  .att canvas { width: 150px; height: 150px; flex: none; }
+  .legend { display: flex; gap: 14px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; margin-bottom: 4px; flex-wrap: wrap; }
+  .legend b { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
+  /* pins */
+  .pins { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 7px; }
+  .pin { position: relative; text-align: left; padding: 6px 8px 6px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel2); overflow: hidden; line-height: 1.2; }
+  .pin::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: var(--c, var(--na)); }
+  .pin .n { font-weight: 650; font-size: 13px; display: flex; justify-content: space-between; align-items: center; }
+  .pin .f { font-size: 10.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pin .s { font-size: 10px; font-weight: 700; padding: 1px 5px; border-radius: 4px; background: #e0d3b6; color: var(--muted); }
+  .pin.hi .s { background: var(--hi); color: #fff; }
+  .pin.hi { border-color: #2f8f68; background: #d9f0e3; }
+  .pin.sel { outline: 2px solid var(--accent); outline-offset: -1px; }
+  .pin.flash { animation: fl .45s ease-out; }
+  .pin.na { opacity: .45; cursor: default; }
+  @keyframes fl { from { box-shadow: 0 0 0 3px #d97706; } to { box-shadow: 0 0 0 0 transparent; } }
+  .pinlegend { display: flex; gap: 12px; flex-wrap: wrap; font-size: 11px; color: var(--muted); margin-top: 8px; }
+  .pinlegend b { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 4px; }
+  .sel-info { display: flex; gap: 18px; flex-wrap: wrap; margin-bottom: 6px; font-variant-numeric: tabular-nums; }
+  .sel-info .stat .v { font-size: 20px; }
+  #console { font: 11.5px/1.35 ui-monospace, Menlo, monospace; color: #4a412f; background: #f1e9d6; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; height: 110px; overflow: auto; white-space: pre-wrap; }
+  #console .err { color: var(--bad); }
+  .hint { color: var(--muted); font-size: 12px; }
+  .modes { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+  .modes button { padding: 4px 9px; font-size: 12px; }
+  .modes button.active { border-color: var(--accent); color: var(--accent); }
+  #unsupported { display: none; background: #f8d7d2; color: #7a1d12; padding: 12px 18px; border-bottom: 1px solid #e2a79f; }
+  .boardwrap { position: relative; line-height: 0; border-radius: 8px; overflow: hidden; background: #fff; border: 1px solid var(--line); }
+  .boardwrap img { max-width: 100%; max-height: 720px; width: auto; height: auto; display: block; margin: 0 auto; }
+  .pill { display: inline-block; padding: 3px 10px; border-radius: 12px; border: 1px solid var(--line); background: var(--panel2); font-weight: 650; font-size: 12px; }
+  .pill.on { background: var(--hi); border-color: var(--hi); color: #fff; }
+  .ctl { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-top: 10px; }
+  .hs { position: absolute; padding: 0; background: transparent; border: 2px dashed rgba(31,111,209,.55); border-radius: 10px; cursor: pointer; line-height: 1; }
+  .hs:hover { background: rgba(31,111,209,.12); border-color: var(--accent); }
+  .hs.hi { border: 3px solid var(--hi); background: rgba(31,157,107,.28); box-shadow: 0 0 10px rgba(31,157,107,.7); }
+  .hs.sel { outline: 3px solid var(--y); outline-offset: 2px; }
+  .hs.flash { animation: fl .45s ease-out; }
+  .hs .chip { position: absolute; right: -3px; top: -9px; font: 700 10px/1 -apple-system, sans-serif; padding: 2px 4px; border-radius: 4px; background: #6d6350; color: #fff; pointer-events: none; display: none; }
+  .hs.hi .chip { background: var(--hi); display: block; }
+  .hs.nochip .chip { display: none !important; }
+  .legend-note { font-size: 11.5px; color: var(--muted); margin-top: 6px; line-height: 1.35; }
+  .demo-banner { background: #fdebc8; color: #7a4b00; text-align: center; padding: 4px; font-size: 12px; display: none; }
+
+  .dash { display: grid; grid-template-columns: minmax(250px, .8fr) minmax(360px, 1.3fr) minmax(280px, .9fr); gap: 14px; padding: 14px 18px 30px; align-items: stretch; }
+  .dash .top, .dash .bottom { grid-column: 1 / -1; display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
+  .dash .bottom { grid-template-columns: 1fr 1fr; }
+  @media (max-width: 720px) { .dash .bottom { grid-template-columns: 1fr; } }
+  .dash .col { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+  .dash .col > .card:last-child { flex: 1; }
+  @media (max-width: 1100px) { .dash { grid-template-columns: 1fr 1fr; } .dash .center { grid-column: 1 / -1; order: -1; } }
+  @media (max-width: 720px) { .dash { grid-template-columns: 1fr; } }
+  .dials { display: flex; gap: 10px; justify-content: space-around; flex-wrap: wrap; }
+  .dial { text-align: center; }
+  .dial canvas { width: 140px; height: 140px; }
+    .segs { display: inline-flex; gap: 0; }
+  .seg { padding: 3px 10px; font-size: 12px; border-radius: 0; text-transform: none; letter-spacing: 0; }
+  .seg:first-child { border-radius: 6px 0 0 6px; } .seg:last-child { border-radius: 0 6px 6px 0; border-left: 0; }
+  .seg.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+  .dial .dl { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .6px; margin-top: 2px; }
+  .dash .bottom .wide { grid-column: 1 / -1; }
+
+  .wf-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 10px; }
+  .wf-row select { flex: 1; min-width: 150px; max-width: 100%; }
+  #wf-dlg { border: 1px solid var(--line); border-radius: 12px; background: var(--panel); color: var(--text); padding: 18px 20px; min-width: 300px; box-shadow: 0 10px 40px rgba(0,0,0,.25); }
+  #wf-dlg::backdrop { background: rgba(43,38,25,.4); }
+  #wf-dlg h3 { margin: 0 0 4px; font-size: 15px; }
+  #wf-dlg input[type=password], #wf-dlg input[type=text] { width: 100%; margin: 10px 0 4px; padding: 7px 9px; font: inherit; border: 1px solid var(--line); border-radius: 7px; background: #fff; }
+  #wf-dlg .btns { display: flex; gap: 8px; justify-content: flex-end; margin-top: 12px; }
+
+  .dash .head { grid-column: 1 / -1; display: grid; gap: 14px; grid-template-columns: minmax(300px, .9fr) minmax(300px, 1.4fr); align-items: stretch; }
+  @media (max-width: 900px) { .dash .head { grid-template-columns: 1fr; } }
+  .batpill { color: var(--text); font-size: 13px; display: none; align-items: center; gap: 7px; font-weight: 650; font-variant-numeric: tabular-nums; }
+  .batico { position: relative; width: 36px; height: 16px; border: 2px solid var(--text); border-radius: 4px; padding: 1px; }
+  .batico::after { content: ""; position: absolute; right: -5px; top: 3px; width: 3px; height: 6px; background: var(--text); border-radius: 0 2px 2px 0; }
+  .batico i { display: block; height: 100%; width: 0; background: var(--hi); border-radius: 2px; transition: width .3s, background .3s; }
+  .batpill small { color: var(--muted); font-weight: 500; }
+  .ledgrid { display: grid; grid-template-columns: repeat(5, 44px); gap: 6px; background: #1d1a14; padding: 10px; border-radius: 10px; width: max-content; user-select: none; touch-action: none; }
+  .ledgrid i { width: 44px; height: 44px; border-radius: 6px; background: #000; border: 1px solid #3a3426; cursor: pointer; display: block; }
+  .ledrow { display: flex; gap: 16px; flex-wrap: wrap; align-items: flex-start; }
+  .ledrow .ctl { margin-top: 0; max-width: 280px; }
+  .ttl { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+  .ttl .hint { font-size: 11px; line-height: 1.2; }
+</style>
+</head>
+<body>
+<div id="unsupported">This page needs the Web Serial API: open it in <b>Chrome</b> or <b>Edge</b> on desktop (from a <code>file://</code> path or <code>http://localhost</code>).</div>
+<div class="demo-banner" id="demo-banner">DEMO MODE: synthetic data, no board connected</div>
+<header>
+  <div class="ttl"><h1>M5 Atom Matrix · Live Dashboard</h1><div class="hint" id="devinfo"></div></div>
+  <span><span class="dot" id="dot"></span><span id="status">Disconnected</span></span>
+  <span class="spacer"></span>
+  <label class="hint">Window
+    <select id="win"><option value="5">5 s</option><option value="10" selected>10 s</option><option value="30">30 s</option><option value="60">60 s</option><option value="120">120 s</option></select>
+  </label>
+  <label class="hint">Rate
+    <select id="rate"><option value="10">10 Hz</option><option value="25" selected>25 Hz</option><option value="50">50 Hz</option></select>
+  </label>
+  <button id="pause">Pause</button>
+  <button id="csv">Save CSV</button>
+  <button id="connect" class="primary">Connect</button>
+</header>
+
+<main class="dash">
+  <div class="head">
+    <section class="card" id="wifi-card">
+      <h2>Wi-Fi <span class="r hint" id="wf-state">not connected</span></h2>
+      <div class="wf-row">
+        <select id="wf-ssid"><option value="">(connect, then Refresh)</option></select>
+        <button id="wf-refresh">Refresh</button>
+        <button id="wf-connect" class="primary">Connect</button>
+      </div>
+      <div class="row">
+        <div class="stat"><div class="v" id="wf-ip" style="font-size:20px">–</div><div class="l">IP address</div></div>
+        <div class="stat"><button id="wf-ping" disabled>Ping google.com</button></div>
+        <div class="stat"><div class="v" id="wf-pingres" style="font-size:16px">–</div><div class="l">Ping result</div></div>
+      </div>
+      <div class="legend-note" style="font-size:11.5px;color:var(--muted);margin-top:8px">The board has no ICMP ping, so this resolves google.com and opens a TCP connection to port 80, and shows the times. Scanning and joining pause the data stream for a few seconds. The password is sent to the board over USB and is not stored.</div>
+    </section>
+    <dialog id="wf-dlg">
+      <form method="dialog" id="wf-form">
+        <h3>Join <span id="wf-dlg-ssid"></span></h3>
+        <div class="hint">Enter the Wi-Fi password.</div>
+        <input type="password" id="wf-pw" autocomplete="off" placeholder="password">
+        <label class="hint"><input type="checkbox" id="wf-show"> show password</label>
+        <div class="btns"><button type="button" id="wf-cancel">Cancel</button><button value="ok" class="primary" id="wf-ok">Connect</button></div>
+      </form>
+    </dialog>
+    <section class="card">
+      <h2>Status &amp; device log</h2>
+      <div class="row" style="margin-bottom:8px">
+        <div class="stat"><div class="v" id="t-chip">–</div><div class="l">Chip temp °C</div></div>
+        <div class="stat"><div class="v" id="t-imu">–</div><div class="l">IMU temp °C</div></div>
+        <div class="stat"><div class="v" id="hz">–</div><div class="l">IMU samples / s</div></div>
+        
+      </div>
+      <div id="console" style="height:150px"></div>
+    </section>
+  </div>
+  <div class="col left">
+    <section class="card">
+      <h2>GPIO states <span class="r hint">click a pin to graph it</span></h2>
+      <div class="pins" id="pins"></div>
+      <div class="pinlegend" id="pinlegend"></div>
+    </section>
+  </div>
+  <div class="col center">
+    <section class="card">
+      <h2>Atom Matrix pinout <span class="r hint">from M5Stack docs</span></h2>
+      <div class="boardwrap" id="boardwrap"><img src="atom_matrix_pinout.jpg" alt="pinout"></div>
+      <div class="legend-note">Live pin states are in the GPIO list on the left; click a pin there to graph it. Header pins G19, G22, G23, G33 and the Grove pins G26 and G32 can be driven or pulled; G39 is input-only.</div>
+    </section>
+  </div>
+  <div class="col right">
+    <section class="card">
+      <h2>Button &amp; controls <span class="r hint">no battery, no PMIC</span></h2>
+      <div class="row">
+        <div class="stat"><div class="l" style="margin-bottom:4px">Button (centre of the matrix, G39)</div><span class="pill" id="keyA">pressed</span></div>
+      </div>
+      <div class="ctl">
+        <button id="irbtn">Fire IR LED (G12)</button>
+        <button id="stop" disabled>Stop streaming</button>
+      </div>
+      <div class="legend-note">The dashboard program runs from RAM and writes nothing to flash. The IR LED sends a 300 ms burst of 38 kHz carrier (nothing is decoded).</div>
+    </section>
+    <section class="card">
+      <h2>Selected pin <span class="r" id="selname"></span></h2>
+      <div class="sel-info">
+        <div class="stat"><div class="v" id="sel-state">–</div><div class="l">State</div></div>
+        <div class="stat"><div class="v" id="sel-edges">–</div><div class="l">Edges in window</div></div>
+        <div class="stat"><div class="v" id="sel-duty">–</div><div class="l">Time HIGH</div></div>
+      </div>
+      <div class="chart" id="ch-pin" style="height:130px"></div>
+      <div class="modes" id="modes"></div>
+    </section>
+  </div>
+  <div class="top">
+    <section class="card">
+      <h2>Accelerometer (g) <span class="r hint">MPU6886 · ±8 g</span></h2>
+      <div class="legend" id="lg-acc"></div>
+      <div class="chart" id="ch-acc" style="height:190px"></div>
+    </section>
+    <section class="card">
+      <h2>Gyroscope (°/s) <span class="r hint">±2000 °/s</span></h2>
+      <div class="legend" id="lg-gyr"></div>
+      <div class="chart" id="ch-gyr"></div>
+    </section>
+  </div>
+  <div class="bottom">
+    <section class="card">
+      <h2>Orientation <span class="r"><span class="segs"><button class="seg active" id="v-air">Aircraft</button><button class="seg" id="v-dials">Dials</button></span></span></h2>
+      <div id="view-air" class="dials">
+        <div class="dial"><canvas id="adi"></canvas><div class="dl">Attitude</div></div>
+        <div class="dial"><canvas id="hdg"></canvas><div class="dl">Heading (relative)</div></div>
+      </div>
+      <div id="view-dials" class="dials" style="display:none">
+        <div class="dial"><canvas id="dial-roll"></canvas><div class="dl">Roll</div></div>
+        <div class="dial"><canvas id="dial-pitch"></canvas><div class="dl">Pitch</div></div>
+      </div>
+      <div class="row" style="justify-content:space-around;margin-top:8px">
+        <div class="stat"><div class="v" id="roll">–</div><div class="l">Roll °</div></div>
+        <div class="stat"><div class="v" id="pitch">–</div><div class="l">Pitch °</div></div>
+        <div class="stat"><div class="v" id="yaw">–</div><div class="l">Yaw °</div></div>
+        <div class="stat"><div class="v" id="mag">–</div><div class="l">|a| g</div></div>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <button id="yawzero">Zero yaw</button>
+        <label class="hint"><input type="checkbox" id="yawinv"> invert yaw</label>
+        <span class="hint" id="yawstat"></span>
+      </div>
+      <div class="legend-note">Yaw is integrated from the gyro (the Atom Matrix has no magnetometer), so it is relative to where you zeroed it and drifts slowly. Keep the board still for 1.5 s when zeroing.</div>
+    </section>
+    <section class="card" id="led-card">
+      <h2>LED matrix <span class="r hint">25 × WS2812 on G27 · click or drag to paint</span></h2>
+      <div class="ledrow">
+        <div class="ledgrid" id="ledgrid"></div>
+        <div>
+          <div class="ctl"><input type="color" id="ledcol" value="#ff2a2a"><label class="hint">Brightness <input type="range" id="ledbri" min="2" max="100" value="15" style="width:110px"></label><span class="hint" id="ledbriv">15%</span></div>
+          <div class="ctl"><button id="led-fill">Fill</button><button id="led-clear">Clear</button><button id="led-rand">Random</button><button id="led-rain">Rainbow</button><button id="led-heart">Heart</button><button id="led-ring">Ring</button></div>
+          <div class="ctl"><label class="hint"><input type="checkbox" id="led-bubble"> Level bubble: one LED follows the tilt</label></div>
+          <div class="ctl"><label class="hint"><input type="checkbox" id="led-btn"> Button flashes the centre LED white</label></div>
+          <div class="legend-note">Brightness is applied by the page before it sends, because full-brightness WS2812 LEDs are very bright. Clicking a lit LED in the current colour turns it off. Pixel 0 is assumed to be top-left (USB-side down); the picture above shows what the page sent, not what the board reports.</div>
+        </div>
+      </div>
+    </section>
+  </div>
+</main>
+
+<!-- MicroPython program uploaded to the board over the raw REPL. Nothing is written to flash. -->
+<script type="text/plain" id="firmware">
+import sys, time, select, struct, math
+from machine import Pin, I2C, PWM
+import esp32, neopixel
+i2c = I2C(0, scl=Pin(21), sda=Pin(25), freq=100000)
+A = 0x68
+imu_ok = False
+try:
+    i2c.writeto_mem(A, 0x6B, b"\x80"); time.sleep_ms(100)
+    i2c.writeto_mem(A, 0x6B, b"\x01"); time.sleep_ms(10)
+    i2c.writeto_mem(A, 0x1C, b"\x10")
+    i2c.writeto_mem(A, 0x1B, b"\x18")
+    time.sleep_ms(100)
+    imu_ok = i2c.readfrom_mem(A, 0x75, 1)[0] == 0x19
+except Exception as e:
+    print("#imu error:", e)
+PINS = (12,19,21,22,23,25,26,27,32,33,39)
+FREE = (19,22,23,26,32,33)
+P = [(n, Pin(n)) for n in PINS]
+for n in FREE: Pin(n, Pin.IN)
+Pin(12, Pin.OUT, value=0)
+np = neopixel.NeoPixel(Pin(27), 25)
+np.fill((0, 0, 0)); np.write()
+poll = select.poll(); poll.register(sys.stdin, select.POLLIN)
+ir = None; ir_end = 0
+import network, json, binascii
+sta = network.WLAN(network.STA_IF)
+def wj(o): print('{"wifi":' + json.dumps(o) + '}')
+def wstat():
+    ok = sta.isconnected()
+    wj({"ip": sta.ifconfig()[0] if ok else None, "ssid": sta.config("ssid") if ok else None})
+def wscan():
+    sta.active(True)
+    r = {}
+    for s in sta.scan():
+        try: n = s[0].decode()
+        except Exception: continue
+        if n and (n not in r or s[3] > r[n][0]): r[n] = (s[3], s[4])
+    wj({"nets": [[n, v[0], v[1]] for n, v in sorted(r.items(), key=lambda x: -x[1][0])]})
+def wconn(ssid, pw):
+    sta.active(True)
+    try: sta.disconnect()
+    except Exception: pass
+    sta.connect(ssid, pw)
+    t = time.ticks_ms()
+    while not sta.isconnected() and time.ticks_diff(time.ticks_ms(), t) < 15000: time.sleep_ms(200)
+    if sta.isconnected(): wj({"ip": sta.ifconfig()[0], "ssid": ssid})
+    else:
+        try: sta.disconnect()
+        except Exception: pass
+        wj({"err": "could not join (wrong password or out of range)"})
+def wping():
+    import socket
+    if not sta.isconnected(): wj({"err": "not connected to Wi-Fi"}); return
+    try:
+        t = time.ticks_ms(); ip = socket.getaddrinfo("google.com", 80)[0][-1][0]; d = time.ticks_diff(time.ticks_ms(), t)
+        s = socket.socket(); s.settimeout(4); t = time.ticks_ms(); s.connect((ip, 80)); c = time.ticks_diff(time.ticks_ms(), t); s.close()
+        wj({"ping": [ip, d, c]})
+    except Exception as e:
+        wj({"err": "ping failed: %s" % e})
+def cmd(l):
+    global period, ir, ir_end
+    w = l.split()
+    if not w: return
+    try:
+        c = w[0]
+        if c == "rate": period = max(10, 1000 // int(w[1]))
+        elif c == "ir":
+            if ir: ir.deinit()
+            ir = PWM(Pin(12), freq=38000, duty=512); ir_end = time.ticks_add(time.ticks_ms(), min(int(w[1]), 2000)) | 1
+        elif c == "leds":
+            b = binascii.unhexlify(w[1])
+            for i in range(25): np[i] = (b[3 * i], b[3 * i + 1], b[3 * i + 2])
+            np.write()
+        elif c == "wstat": wstat()
+        elif c == "wscan": wscan()
+        elif c == "wconn": wconn(binascii.unhexlify(w[1]).decode(), "" if w[2] == "-" else binascii.unhexlify(w[2]).decode())
+        elif c == "wping": wping()
+        elif c == "mode":
+            n = int(w[1]); x = w[2]
+            if n in FREE:
+                if x == "i": Pin(n, Pin.IN)
+                elif x == "u": Pin(n, Pin.IN, Pin.PULL_UP)
+                elif x == "d": Pin(n, Pin.IN, Pin.PULL_DOWN)
+                elif x == "h": Pin(n, Pin.OUT, value=1)
+                elif x == "l": Pin(n, Pin.OUT, value=0)
+    except Exception as e:
+        print("#cmd error:", l.strip(), e)
+def mask():
+    m = 0
+    for n, p in P:
+        if p.value(): m |= 1 << n
+    return m
+def ctemp():
+    try: return (esp32.raw_temperature() - 32) / 1.8
+    except Exception: return -1
+period = 40
+print('{"hello":1,"imu":%d,"i2c":%s,"fw":"%s"}' % (1 if imu_ok else 0, str(i2c.scan()), sys.version.split(";")[-1].strip()))
+prev = mask(); edges = 0; last = time.ticks_ms()
+ax = ay = az = gx = gy = gz = 0.0; it = 0.0
+while True:
+    m = mask(); edges |= m ^ prev; prev = m
+    if poll.poll(0): cmd(sys.stdin.readline())
+    now = time.ticks_ms()
+    if ir_end and time.ticks_diff(now, ir_end) >= 0:
+        ir_end = 0; ir.deinit(); ir = None; Pin(12, Pin.OUT, value=0)
+    if time.ticks_diff(now, last) >= period:
+        last = now
+        if imu_ok:
+            try:
+                d = struct.unpack(">hhhhhhh", i2c.readfrom_mem(A, 0x3B, 14))
+                ax, ay, az = d[0] / 4096, -d[1] / 4096, -d[2] / 4096
+                it = d[3] / 326.8 + 25
+                gx, gy, gz = d[4] / 16.4, -d[5] / 16.4, -d[6] / 16.4
+            except Exception as e:
+                print("#imu read:", e)
+        print('{"t":%d,"a":[%.3f,%.3f,%.3f],"g":[%.1f,%.1f,%.1f],"p":%d,"e":%d,"c":%.1f,"i":%.1f}' % (now, ax, ay, az, gx, gy, gz, m, edges, ctemp(), it))
+        edges = 0
+    time.sleep_us(300)
+</script>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const bit = (v, n) => Math.floor(v / Math.pow(2, n)) % 2;   // 49-bit safe
+
+// ---------- pin metadata (from M5Stack's StickS3 pin map) ----------
+const GROUPS = {
+  io:     ['Header / Grove GPIO', '--io'],
+  sensor: ['I2C (internal IMU)', '--sensor'],
+  led:    ['RGB LED matrix', '--cam'],
+  ui:     ['Button / IR', '--ui'],
+};
+const PIN_INFO = [
+  [39, 'Button (low = pressed)', 'ui'], [12, 'IR LED TX', 'ui'], [27, 'WS2812 matrix data', 'led'],
+  [19, 'Header G19 (MOSI)', 'io'], [22, 'Header G22', 'io'], [23, 'Header G23 (CLK)', 'io'], [33, 'Header G33 (MISO/ADC)', 'io'],
+  [26, 'Grove G26 (white)', 'io'], [32, 'Grove G32 (yellow)', 'io'],
+  [25, 'Internal SDA (IMU)', 'sensor'], [21, 'Internal SCL (IMU)', 'sensor'],
+].map(([n, fn, grp]) => ({ n, fn, grp }));
+const IMG_W = 1920, IMG_H = 1080;
+const HOTSPOTS = [];
+const FREE = [19, 22, 23, 26, 32, 33];
+const cssVar = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+
+// ---------- data store ----------
+const MAXAGE = 125;            // seconds kept in memory
+let samples = [];              // {t (s), a[3], g[3], v (mV), p, e, c, i}
+let tNow = 0, paused = false, windowSec = 10;
+let pinEdges = {};             // total edge counts since connect
+let flashQueue = new Set();
+let selPin = 39;
+let hello = null;
+
+function addSample(o) {
+  const s = { t: o.t / 1000, a: o.a, g: o.g, p: o.p, e: o.e, c: o.c, i: o.i };
+  if (samples.length && s.t < samples[samples.length - 1].t) samples = [];
+  yawUpdate(s);   // device clock wrapped / restarted
+  samples.push(s); tNow = s.t;
+  while (samples.length && samples[0].t < s.t - MAXAGE) samples.shift();
+  for (const { n } of PIN_INFO) if (bit(o.e, n)) { pinEdges[n] = (pinEdges[n] || 0) + 1; flashQueue.add(n); }
+  rateCount++;
+}
+
+// ---------- charts ----------
+function niceStep(raw) { const p = Math.pow(10, Math.floor(Math.log10(raw))), f = raw / p; return (f < 1.5 ? 1 : f < 3 ? 2 : f < 7 ? 5 : 10) * p; }
+
+class Chart {
+  constructor(host, opts) {
+    this.host = host; this.o = opts;
+    this.cv = document.createElement('canvas'); host.appendChild(this.cv);
+    this.ro = new ResizeObserver(() => this.resize()); this.ro.observe(host); this.resize();
+  }
+  resize() {
+    const dpr = window.devicePixelRatio || 1, w = this.host.clientWidth, h = this.host.clientHeight;
+    this.cv.width = Math.round(w * dpr); this.cv.height = Math.round(h * dpr); this.dpr = dpr; this.w = w; this.h = h;
+  }
+  draw(data, win) {
+    const o = this.o, ctx = this.cv.getContext('2d'), dpr = this.dpr, W = this.w, H = this.h;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H);
+    const L = 44, R = 8, T = 6, B = 18, pw = W - L - R, ph = H - T - B;
+    const t1 = tNow, t0 = t1 - win;
+    let i0 = data.length; while (i0 > 0 && data[i0 - 1].t >= t0) i0--; i0 = Math.max(0, i0 - 1);
+    const view = data.slice(i0);
+    // y range
+    let lo, hi;
+    if (o.y) { [lo, hi] = o.y; }
+    else {
+      lo = Infinity; hi = -Infinity;
+      for (const s of view) for (const se of o.series) { const v = se.get(s); if (v != null && isFinite(v)) { lo = Math.min(lo, v); hi = Math.max(hi, v); } }
+      if (!isFinite(lo)) { lo = -1; hi = 1; }
+      const span = Math.max(hi - lo, o.minSpan || 0.2), mid = (hi + lo) / 2;
+      lo = mid - span * 0.6; hi = mid + span * 0.6;
+      if (o.include0) { lo = Math.min(lo, 0); hi = Math.max(hi, 0); }
+    }
+    const X = t => L + (t - t0) / win * pw, Y = v => T + (1 - (v - lo) / (hi - lo)) * ph;
+    // grid
+    ctx.font = '10.5px ui-monospace, Menlo, monospace'; ctx.textBaseline = 'middle';
+    ctx.strokeStyle = '#e0d3b6'; ctx.fillStyle = '#7b6f58'; ctx.lineWidth = 1;
+    if (o.digital) {
+      for (const [v, lb] of [[0, 'LOW'], [1, 'HIGH']]) { ctx.beginPath(); ctx.moveTo(L, Y(v) + .5); ctx.lineTo(W - R, Y(v) + .5); ctx.stroke(); ctx.textAlign = 'right'; ctx.fillText(lb, L - 6, Y(v)); }
+    } else {
+      const step = niceStep((hi - lo) / 4), dec = Math.max(0, -Math.floor(Math.log10(step)));
+      ctx.textAlign = 'right';
+      for (let v = Math.ceil(lo / step) * step; v <= hi; v += step) {
+        const y = Math.round(Y(v)) + .5; ctx.beginPath(); ctx.moveTo(L, y); ctx.lineTo(W - R, y); ctx.stroke();
+        ctx.fillText(v.toFixed(dec), L - 6, y);
+      }
+      if (lo < 0 && hi > 0) { ctx.strokeStyle = '#b9ad92'; ctx.beginPath(); ctx.moveTo(L, Math.round(Y(0)) + .5); ctx.lineTo(W - R, Math.round(Y(0)) + .5); ctx.stroke(); }
+    }
+    ctx.textAlign = 'center'; ctx.fillStyle = '#7b6f58';
+    const ts = niceStep(win / 5);
+    for (let k = Math.ceil((t0 - t1) / ts) * ts; k <= 0.0001; k += ts) {
+      const x = X(t1 + k); ctx.strokeStyle = '#e7dcc4'; ctx.beginPath(); ctx.moveTo(Math.round(x) + .5, T); ctx.lineTo(Math.round(x) + .5, T + ph); ctx.stroke();
+      ctx.fillText((k === 0 ? 'now' : k.toFixed(ts < 1 ? 1 : 0) + 's'), x, H - 7);
+    }
+    if (view.length < 2) return;
+    ctx.save(); ctx.beginPath(); ctx.rect(L, T, pw, ph); ctx.clip();
+    for (const se of o.series) {
+      ctx.strokeStyle = se.color; ctx.lineWidth = 1.6; ctx.lineJoin = 'round'; ctx.beginPath();
+      let started = false, prevV = null, prevT = 0;
+      for (const s of view) {
+        const v = se.get(s); if (v == null || !isFinite(v)) continue;
+        const x = X(s.t), y = Y(v);
+        if (!started) { ctx.moveTo(x, y); started = true; }
+        else if (o.digital) { ctx.lineTo(x, Y(prevV)); ctx.lineTo(x, y); }
+        else ctx.lineTo(x, y);
+        prevV = v; prevT = s.t;
+      }
+      if (o.digital && started) ctx.lineTo(X(t1), Y(prevV));
+      ctx.stroke();
+      if (o.digital && o.fill) {
+        ctx.lineTo(X(t1), Y(0)); ctx.lineTo(X(view[0].t), Y(0)); ctx.closePath(); ctx.globalAlpha = .13; ctx.fillStyle = se.color; ctx.fill(); ctx.globalAlpha = 1;
+      }
+    }
+    if (o.marks) { ctx.fillStyle = '#d97706'; for (const s of view) { const m = o.marks(s); if (m) ctx.fillRect(X(s.t) - 1, T, 2, 7); } }
+    ctx.restore();
+  }
+}
+
+const accSeries = [['x', '--x', 0], ['y', '--y', 1], ['z', '--z', 2]].map(([n, c, k]) => ({ name: n, color: cssVar(c), get: s => s.a[k] }));
+const gyrSeries = [['x', '--x', 0], ['y', '--y', 1], ['z', '--z', 2]].map(([n, c, k]) => ({ name: n, color: cssVar(c), get: s => s.g[k] }));
+const chAcc = new Chart($('ch-acc'), { series: accSeries, minSpan: 1, include0: true });
+const chGyr = new Chart($('ch-gyr'), { series: gyrSeries, minSpan: 20, include0: true });
+let chPin = null;
+
+function mkLegend(el, series, unit) {
+  el.innerHTML = series.map((s, i) => `<span><b style="background:${s.color}"></b>${s.name} <span id="${el.id}-${i}">–</span> ${unit}</span>`).join('');
+}
+mkLegend($('lg-acc'), accSeries, 'g'); mkLegend($('lg-gyr'), gyrSeries, '°/s');
+
+// ---------- pins UI ----------
+const pinEls = {};
+(function buildPins() {
+  const host = $('pins');
+  for (const info of PIN_INFO) {
+    const b = document.createElement('button'); b.className = 'pin'; b.style.setProperty('--c', cssVar(GROUPS[info.grp][1]));
+    b.innerHTML = `<div class="n"><span>G${info.n}</span><span class="s">–</span></div><div class="f" title="${info.fn}">${info.fn}</div>`;
+    b.onclick = () => { selPin = info.n; buildSelPin(); };
+    host.appendChild(b); pinEls[info.n] = b;
+  }
+  for (const [k, [label, v]] of Object.entries(GROUPS)) $('pinlegend').insertAdjacentHTML('beforeend', `<span><b style="background:var(${v})"></b>${label}</span>`);
+  for (const [n, fn] of [[1, 'UART0 TX (USB serial)'], [3, 'UART0 RX (USB serial)']]) {   // shown but not readable
+    const b = document.createElement('div'); b.className = 'pin na'; b.style.setProperty('--c', cssVar('--na'));
+    b.innerHTML = `<div class="n"><span>G${n}</span><span class="s">USB</span></div><div class="f">${fn}</div>`; host.appendChild(b);
+  }
+})();
+
+function buildSelPin() {
+  const info = PIN_INFO.find(p => p.n === selPin);
+  document.querySelectorAll('.pin').forEach(e => e.classList.remove('sel')); pinEls[selPin].classList.add('sel');
+  $('selname').textContent = `G${info.n} · ${info.fn}`;
+  $('ch-pin').innerHTML = '';
+  const analog = false;
+  chPin = new Chart($('ch-pin'), analog
+    ? { series: [{ name: 'V', color: cssVar('--hi'), get: s => s.v / 1000 }], minSpan: 0.1 }
+    : { series: [{ name: 'state', color: cssVar(GROUPS[info.grp][1]), get: s => bit(s.p, selPin) }], y: [-0.15, 1.2], digital: true, fill: true, marks: s => bit(s.e, selPin) });
+  const m = $('modes'); m.innerHTML = '';
+  if (FREE.includes(selPin)) {
+    for (const [k, lb] of [['i', 'Input'], ['u', 'Pull-up'], ['d', 'Pull-down'], ['h', 'Drive HIGH'], ['l', 'Drive LOW']]) {
+      const b = document.createElement('button'); b.textContent = lb; b.onclick = () => { send(`mode ${selPin} ${k}\n`); m.querySelectorAll('button').forEach(x => x.classList.remove('active')); b.classList.add('active'); }; m.appendChild(b);
+    }
+  }
+}
+buildSelPin();
+
+// ---------- board picture with live pin hotspots ----------
+const hsEls = {};
+(function buildBoard() {
+  const wrap = $('boardwrap');
+  for (const [pin, x, y, w, h] of HOTSPOTS) {
+    const b = document.createElement('button'); b.className = 'hs'; b.dataset.pin = pin;
+    b.style.cssText = `left:${x / IMG_W * 100}%;top:${y / IMG_H * 100}%;width:${w / IMG_W * 100}%;height:${h / IMG_H * 100}%`;
+    const info = PIN_INFO.find(p => p.n === pin); b.title = `G${pin} · ${info ? info.fn : ''}`;
+    b.innerHTML = '<span class="chip">LOW</span>'; if (w < 60) b.classList.add('nochip');
+    b.onclick = () => { selPin = pin; buildSelPin(); };
+    wrap.appendChild(b); (hsEls[pin] = hsEls[pin] || []).push(b);
+  }
+})();
+function updateHotspots(last) {
+  for (const [pin, els] of Object.entries(hsEls)) {
+    const hi = bit(last.p, +pin) === 1;
+    for (const el of els) {
+      el.classList.toggle('hi', hi); el.firstChild.textContent = hi ? 'HIGH' : 'LOW'; el.classList.toggle('sel', +pin === selPin);
+      if (flashQueue.has(+pin)) { el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash'); }
+    }
+  }
+}
+
+// ---------- rendering ----------
+let rateCount = 0, lastRateT = performance.now();
+const f = (v, d = 2) => (v >= 0 ? '+' : '−') + Math.abs(v).toFixed(d);
+function render() {
+  requestAnimationFrame(render);
+  const last = samples[samples.length - 1];
+  const now = performance.now();
+  if (now - lastRateT > 1000) { $('hz').textContent = connected ? (rateCount * 1000 / (now - lastRateT)).toFixed(1) : '–'; rateCount = 0; lastRateT = now; }
+  if (!last || paused) return;
+  [chAcc, chGyr].forEach((c, i) => c.draw(samples, windowSec));
+  chPin.draw(samples, windowSec);
+  $('keyA').classList.toggle('on', !bit(last.p, 39));
+  for (let k = 0; k < 3; k++) { $('lg-acc-' + k).textContent = f(last.a[k]); $('lg-gyr-' + k).textContent = f(last.g[k], 1); }
+  $('t-chip').textContent = last.c > -1 ? last.c.toFixed(1) : '–'; $('t-imu').textContent = last.i.toFixed(1);
+  // orientation
+  const [ax, ay, az] = last.a, roll = Math.atan2(-ax, Math.hypot(ay, az)) * 180 / Math.PI, pitch = Math.atan2(ay, az) * 180 / Math.PI;
+  $('roll').textContent = roll.toFixed(0); $('pitch').textContent = pitch.toFixed(0); $('mag').textContent = Math.hypot(ax, ay, az).toFixed(2);
+  if (viewAir) { drawADI(roll, pitch); drawHdg(last.yaw || 0); } else { drawDial('dial-roll', roll, cssVar('--x')); drawDial('dial-pitch', pitch, cssVar('--y')); }
+  $('yaw').textContent = (last.yaw || 0).toFixed(0);
+  // pins
+  for (const { n } of PIN_INFO) {
+    const el = pinEls[n], hi = bit(last.p, n) === 1;
+    el.classList.toggle('hi', hi); el.querySelector('.s').textContent = hi ? 'HIGH' : 'LOW';
+    if (flashQueue.has(n)) { el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash'); }
+  }
+  updateHotspots(last);
+  flashQueue.clear();
+  // selected pin stats
+  const t0 = tNow - windowSec; let edges = 0, hiT = 0, tot = 0, pv = null, pt = 0;
+  for (const s of samples) {
+    if (s.t < t0) continue;
+    const b = bit(s.p, selPin);
+    if (pv !== null) { tot += s.t - pt; if (pv) hiT += s.t - pt; if (b !== pv) edges++; }
+    pv = b; pt = s.t; if (bit(s.e, selPin)) edges += 0;
+  }
+  const lastB = bit(last.p, selPin);
+  $('sel-state').textContent = lastB ? 'HIGH' : 'LOW';
+  $('sel-edges').textContent = edges + (samples.some(s => s.t >= t0 && bit(s.e, selPin)) ? '+' : '');
+  $('sel-duty').textContent = (tot ? Math.round(hiT / tot * 100) + '%' : '–');
+}
+function drawADI(roll, pitch) {
+  const cv = $('adi'), dpr = window.devicePixelRatio || 1, S = 150;
+  if (cv.width !== S * dpr || cv.height !== S * dpr) { cv.width = S * dpr; cv.height = S * dpr; }
+  const c = cv.getContext('2d'); c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, S, S);
+  const R = S / 2 - 4, k = 1.5, off = Math.max(-400, Math.min(400, pitch * k));
+  c.save(); c.beginPath(); c.arc(S / 2, S / 2, R, 0, 7); c.clip();
+  c.translate(S / 2, S / 2); c.rotate(-roll * Math.PI / 180);
+  c.fillStyle = '#7fb2e5'; c.fillRect(-S * 3, -S * 3 + off, S * 6, S * 3);        // sky
+  c.fillStyle = '#a67c52'; c.fillRect(-S * 3, off, S * 6, S * 3);                 // ground
+  c.strokeStyle = '#fff'; c.fillStyle = '#fff'; c.lineWidth = 1.5; c.font = '9px -apple-system, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+  c.beginPath(); c.moveTo(-S * 3, off); c.lineTo(S * 3, off); c.stroke();
+  for (let p = -80; p <= 80; p += 10) {            // pitch ladder
+    if (!p) continue; const y = off - p * k, w = p % 20 === 0 ? 20 : 10;
+    c.beginPath(); c.moveTo(-w, y); c.lineTo(w, y); c.stroke();
+    if (p % 20 === 0) { c.fillText(Math.abs(p), -w - 9, y); c.fillText(Math.abs(p), w + 9, y); }
+  }
+  c.restore();
+  c.strokeStyle = '#8a7a5a'; c.lineWidth = 3; c.beginPath(); c.arc(S / 2, S / 2, R, 0, 7); c.stroke();
+  // roll scale (fixed ticks) + moving pointer
+  c.strokeStyle = '#fff'; c.lineWidth = 1.5;
+  for (const t of [-60, -45, -30, -20, -10, 0, 10, 20, 30, 45, 60]) {
+    const a = (t - 90) * Math.PI / 180, r0 = R - (t % 30 === 0 ? 9 : 5);
+    c.beginPath(); c.moveTo(S / 2 + r0 * Math.cos(a), S / 2 + r0 * Math.sin(a)); c.lineTo(S / 2 + R * Math.cos(a), S / 2 + R * Math.sin(a)); c.stroke();
+  }
+  c.save(); c.translate(S / 2, S / 2); c.rotate(-roll * Math.PI / 180); c.fillStyle = '#ffd36e';
+  c.beginPath(); c.moveTo(0, -R + 10); c.lineTo(-5, -R + 20); c.lineTo(5, -R + 20); c.closePath(); c.fill(); c.restore();
+  // fixed aircraft symbol
+  c.strokeStyle = '#d97706'; c.lineWidth = 3; c.beginPath();
+  c.moveTo(S / 2 - 38, S / 2); c.lineTo(S / 2 - 12, S / 2); c.lineTo(S / 2 - 12, S / 2 + 7);
+  c.moveTo(S / 2 + 38, S / 2); c.lineTo(S / 2 + 12, S / 2); c.lineTo(S / 2 + 12, S / 2 + 7); c.stroke();
+  c.fillStyle = '#d97706'; c.beginPath(); c.arc(S / 2, S / 2, 3, 0, 7); c.fill();
+}
+function drawHdg(hdg) {
+  const cv = $('hdg'), dpr = window.devicePixelRatio || 1, S = 150;
+  if (cv.width !== S * dpr || cv.height !== S * dpr) { cv.width = S * dpr; cv.height = S * dpr; }
+  const c = cv.getContext('2d'); c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, S, S);
+  const R = S / 2 - 4, cx = S / 2, cy = S / 2;
+  c.fillStyle = '#2b2619'; c.beginPath(); c.arc(cx, cy, R, 0, 7); c.fill();
+  c.save(); c.translate(cx, cy); c.rotate(-hdg * Math.PI / 180);            // rose turns under the fixed lubber line
+  c.strokeStyle = '#e8dfc8'; c.fillStyle = '#e8dfc8'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.lineWidth = 1.2; c.font = 'bold 12px -apple-system, sans-serif';
+  for (let t = 0; t < 360; t += 10) {
+    const a = (t - 90) * Math.PI / 180, major = t % 30 === 0, r0 = R - (major ? 10 : 5);
+    c.beginPath(); c.moveTo(r0 * Math.cos(a), r0 * Math.sin(a)); c.lineTo(R * Math.cos(a), R * Math.sin(a)); c.stroke();
+    if (t % 90 === 0) { c.fillStyle = t === 0 ? '#ff8a65' : '#e8dfc8'; c.save(); c.translate((R - 22) * Math.cos(a), (R - 22) * Math.sin(a)); c.rotate(hdg * Math.PI / 180); c.fillText('NESW'[t / 90], 0, 0); c.restore(); }
+    else if (major) { c.font = '9px -apple-system, sans-serif'; c.save(); c.translate((R - 20) * Math.cos(a), (R - 20) * Math.sin(a)); c.rotate(hdg * Math.PI / 180); c.fillText(t / 10, 0, 0); c.restore(); c.font = 'bold 12px -apple-system, sans-serif'; }
+  }
+  c.restore();
+  c.fillStyle = '#ffd36e'; c.beginPath(); c.moveTo(cx, cy - R + 1); c.lineTo(cx - 6, cy - R + 13); c.lineTo(cx + 6, cy - R + 13); c.closePath(); c.fill();   // lubber line
+  c.fillStyle = '#d97706'; c.beginPath(); c.moveTo(cx, cy - 16); c.lineTo(cx + 11, cy + 12); c.lineTo(cx, cy + 6); c.lineTo(cx - 11, cy + 12); c.closePath(); c.fill();  // aircraft
+  c.fillStyle = '#fff'; c.font = 'bold 13px -apple-system, sans-serif'; c.textAlign = 'center'; c.fillText(Math.round(hdg) % 360 + '°', cx, cy + 36);
+}
+function drawDial(id, deg, col) {
+  const cv = $(id), dpr = window.devicePixelRatio || 1, S = 140;
+  if (cv.width !== S * dpr || cv.height !== S * dpr) { cv.width = S * dpr; cv.height = S * dpr; }
+  const c = cv.getContext('2d'); c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, S, S);
+  const cx = S / 2, cy = S / 2, R = S / 2 - 6, ang = d => (d - 90) * Math.PI / 180;   // 0° at top, clockwise positive
+  c.fillStyle = '#fff'; c.beginPath(); c.arc(cx, cy, R, 0, 7); c.fill();
+  c.beginPath(); c.moveTo(cx, cy); c.arc(cx, cy, R, ang(0), ang(deg), deg < 0); c.closePath();
+  c.globalAlpha = .28; c.fillStyle = col; c.fill(); c.globalAlpha = 1;                    // wedge from 0° to the angle
+  c.strokeStyle = '#b9ad92'; c.lineWidth = 2; c.beginPath(); c.arc(cx, cy, R, 0, 7); c.stroke();
+  c.font = '10px -apple-system, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillStyle = '#7b6f58'; c.lineWidth = 1;
+  for (let t = -150; t <= 180; t += 30) {
+    const major = t % 90 === 0, r0 = R - (major ? 8 : 4), a = ang(t);
+    c.beginPath(); c.moveTo(cx + r0 * Math.cos(a), cy + r0 * Math.sin(a)); c.lineTo(cx + R * Math.cos(a), cy + R * Math.sin(a)); c.stroke();
+    if (major) c.fillText(t === 180 ? '±180' : String(t), cx + (R - 19) * Math.cos(a), cy + (R - 19) * Math.sin(a));
+  }
+  c.fillText('0', cx, cy - R + 19);
+  c.strokeStyle = col; c.lineWidth = 3; c.lineCap = 'round'; c.beginPath(); c.moveTo(cx, cy); c.lineTo(cx + (R - 3) * Math.cos(ang(deg)), cy + (R - 3) * Math.sin(ang(deg))); c.stroke();
+  c.fillStyle = '#2b2619'; c.beginPath(); c.arc(cx, cy, 4, 0, 7); c.fill();
+}
+requestAnimationFrame(render);
+
+// ---------- serial ----------
+// gyro-integrated yaw (rotation rate about the gravity axis, so it works in any orientation)
+const YAW = { bias: [0, 0, 0], u: [0, 0, 1], yaw: 0, prevT: null, cal: { active: true, until: null, n: 0, sum: [0, 0, 0] }, inv: false };
+function yawStartCal() { YAW.cal = { active: true, until: null, n: 0, sum: [0, 0, 0] }; $('yawstat').textContent = 'calibrating gyro, keep still…'; }
+function yawUpdate(s) {
+  const n = Math.hypot(...s.a) || 1, k = 0.15;
+  YAW.u = YAW.u.map((v, i) => v * (1 - k) + s.a[i] / n * k); const un = Math.hypot(...YAW.u) || 1; YAW.u = YAW.u.map(v => v / un);
+  const c = YAW.cal;
+  if (c.active) {
+    if (c.until === null) c.until = s.t + 1.5;
+    c.n++; for (let i = 0; i < 3; i++) c.sum[i] += s.g[i];
+    if (s.t >= c.until && c.n > 5) { YAW.bias = c.sum.map(v => v / c.n); YAW.yaw = 0; c.active = false; $('yawstat').textContent = 'bias ' + YAW.bias.map(v => v.toFixed(2)).join(', ') + ' °/s'; }
+    s.yaw = YAW.yaw; YAW.prevT = s.t; return;
+  }
+  const dt = YAW.prevT === null ? 0 : Math.min(0.5, s.t - YAW.prevT); YAW.prevT = s.t;
+  const w = (s.g[0] - YAW.bias[0]) * YAW.u[0] + (s.g[1] - YAW.bias[1]) * YAW.u[1] + (s.g[2] - YAW.bias[2]) * YAW.u[2];
+  YAW.yaw = (((YAW.yaw + (YAW.inv ? w : -w) * dt) % 360) + 360) % 360;
+  s.yaw = YAW.yaw;
+}
+let streaming = false;
+let port = null, writer = null, reader = null, connected = false, rxTail = '', lineBuf = '';
+const dec = new TextDecoder();
+function setStatus(txt, state) { $('status').textContent = txt; $('dot').className = 'dot ' + (state || ''); }
+function log(msg, err) {
+  const c = $('console'), d = document.createElement('div'); if (err) d.className = 'err'; d.textContent = msg; c.appendChild(d);
+  while (c.childNodes.length > 200) c.removeChild(c.firstChild); c.scrollTop = c.scrollHeight;
+}
+async function send(str) { if (writer) await writer.write(new TextEncoder().encode(str)); }
+async function waitFor(pat, ms) { const t = performance.now(); while (performance.now() - t < ms) { if (rxTail.includes(pat)) return true; await sleep(30); } return false; }
+
+function handleLine(line) {
+  line = line.replace(/[\x04\r]/g, '').trim().replace(/^[>\sOK]+(?=\{)/, ''); if (!line) return;   // raw-REPL 'OK' glues onto the first line
+  if (line[0] === '{') {
+    try {
+      const o = JSON.parse(line);
+      if (o.hello) { hello = o; wifiOnHello(); $('devinfo').textContent = `MicroPython ${o.fw} · I2C ${o.i2c.map(a => '0x' + a.toString(16)).join(', ')} · IMU ${o.imu ? 'ready' : 'NOT ready'}`; setStatus('Streaming', 'on'); $('stop').disabled = false; ledSend(); }
+      else if (o.wifi) wifiMsg(o.wifi);
+      else { if (!streaming) { streaming = true; setStatus('Streaming', 'on'); $('stop').disabled = false; } addSample(o); }
+      return;
+    } catch (e) { /* fall through, partial line */ }
+  }
+  log(line, /Traceback|Error|error/.test(line));
+}
+async function readLoop() {
+  try {
+    if (port && port.readable) {          // single pass: re-acquiring a reader on a closed stream spins the page forever
+      reader = port.readable.getReader();
+      try {
+        for (;;) {
+          const { value, done } = await reader.read(); if (done) break;
+          const txt = dec.decode(value, { stream: true });
+          rxTail = (rxTail + txt).slice(-1500);
+          lineBuf += txt; let i;
+          while ((i = lineBuf.indexOf('\n')) >= 0) { handleLine(lineBuf.slice(0, i)); lineBuf = lineBuf.slice(i + 1); }
+          if (lineBuf.length > 4000) lineBuf = '';
+        }
+      } finally { reader.releaseLock(); }
+    }
+  } catch (e) { log('Serial read ended: ' + e.message, true); }
+  if (connected) await teardown('Disconnected');
+}
+const withTimeout = (p, ms) => Promise.race([p, new Promise(r => setTimeout(r, ms))]);
+async function teardown(msg) {
+  connected = false; $('connect').textContent = 'Connect'; $('stop').disabled = true; setStatus(msg || 'Disconnected');
+  const r = reader, w = writer, p = port; reader = null; writer = null; port = null;      // UI is already reset, now release the hardware
+  try { if (r) r.releaseLock(); } catch (e) {}
+  try { if (w) w.releaseLock(); } catch (e) {}
+  try { if (p) await withTimeout(p.close(), 2000); } catch (e) { log('port close: ' + e.message); }
+}
+
+async function upload() {
+  const code = $('firmware').textContent.split('\n').filter(l => l.trim() && !l.trim().startsWith('#')).join('\n') + '\n';
+  // A running main.py (or a long blocking call such as a Wi-Fi scan) can delay Ctrl-C, so retry a few times.
+  let ok = false;
+  for (let attempt = 1; attempt <= 10 && !ok; attempt++) {
+    setStatus(`Stopping the running program… (try ${attempt}/10)`, 'busy');
+    rxTail = ''; await send('\x03'); await sleep(150); await send('\x03');
+    await waitFor('>>>', 2000);
+    rxTail = ''; await send('\x01');
+    ok = await waitFor('raw REPL', 1500);
+    if (!ok) log(`try ${attempt}: no raw-REPL prompt, board said: ${JSON.stringify(rxTail.slice(-150))}`, true);
+  }
+  if (!ok) throw new Error('Could not reach the board REPL. If it is running a demo, hold its button for ~1 s or press reset, then Connect again. Close any other program using the port (mpremote, VS Code REPL).');
+  setStatus('Uploading streamer…', 'busy');
+  const bytes = new TextEncoder().encode(code);
+  for (let i = 0; i < bytes.length; i += 128) { await writer.write(bytes.slice(i, i + 128)); await sleep(12); }
+  rxTail = ''; await send('\x04');
+  if (!await waitFor('OK', 3000)) throw new Error('Board did not accept the program. It said: ' + JSON.stringify(rxTail.slice(-150)));
+  setStatus('Starting…', 'busy');
+}
+
+async function connect() {
+  if (connected) { await disconnect(); return; }
+  if (!navigator.serial) { $('unsupported').style.display = 'block'; return; }
+  try {
+    const known = (await navigator.serial.getPorts()).filter(p => (p.getInfo().usbVendorId === 0x0403));
+    port = known.length ? known[0] : await navigator.serial.requestPort({ filters: [{ usbVendorId: 0x0403 }] });
+    await port.open({ baudRate: 115200 });
+  } catch (e) { setStatus('Not connected'); log('Connect failed: ' + e.message, true); port = null; return; }
+  connected = true; streaming = false; yawStartCal(); $('connect').textContent = 'Disconnect'; samples = []; pinEdges = {}; hello = null; lineBuf = '';
+  writer = port.writable.getWriter(); readLoop();
+  // the FTDI chip's DTR/RTS lines are wired to the ESP32's EN/GPIO0, so keep both released
+  try { await port.setSignals({ dataTerminalReady: false, requestToSend: false }); } catch (e) { log('setSignals: ' + e.message); }
+  log('Port open, talking to the board…');
+  try {
+    await upload();
+    if (!await waitFor('"hello"', 8000)) throw new Error('Streamer did not start (see device log).');
+    await send(`rate ${$('rate').value}\n`);
+  } catch (e) { log(e.message, true); setStatus('Error', 'busy'); }
+}
+let closing = false;
+async function disconnect() {
+  if (closing) return; closing = true;
+  $('connect').disabled = true; setStatus('Disconnecting…', 'busy');
+    try { await withTimeout(send('\x03'), 500); await sleep(100); } catch (e) {}      // stop the streamer
+  connected = false;
+  try { if (reader) await withTimeout(reader.cancel(), 1000); } catch (e) {}       // can hang in Chrome, so never wait long
+  await teardown('Disconnected');
+  closing = false; $('connect').disabled = false;
+}
+navigator.serial && navigator.serial.addEventListener('disconnect', () => { if (connected) { connected = false; teardown('Board unplugged'); } });
+if (!navigator.serial) $('unsupported').style.display = 'block';
+
+$('irbtn').onclick = () => connected && send('ir 300\n');
+const hex = c => [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16));
+const DEMO = /[?&]demo/.test(location.search);
+
+const DEMO_BITS = (s, b) => { b[39] = (s % 4 > 0.5) ? 1 : 0; b[12] = (s % 5 < 0.3) ? 1 : 0; b[27] = Math.floor(s * 40) % 2; b[25] = Math.floor(s * 30) % 2; b[21] = Math.floor(s * 30 + 1) % 2; b[22] = Math.floor(s) % 2; };
+const DEMO_SAMPLE = (s, ms, p, e) => ({ t: ms, a: [0.4 * Math.sin(1.3 * s), 0.3 * Math.sin(0.9 * s + 1), 0.9 + 0.1 * Math.cos(1.7 * s)], g: [40 * Math.cos(1.3 * s), 30 * Math.cos(0.9 * s + 1), 8 * Math.sin(2 * s)], p, e, c: -1, i: 30 + Math.sin(s / 12) });
+
+// ---------- demo mode (?demo): synthetic data, no board needed ----------
+if (DEMO) {
+  $('demo-banner').style.display = 'block'; setStatus('Demo data', 'busy'); $('devinfo').textContent = 'synthetic stream';
+  const t0 = performance.now(); let prevBits = {};
+  setInterval(() => {
+    if (connected) return;
+    const ms = performance.now() - t0, s = ms / 1000, bits = {};
+    DEMO_BITS(s, bits);
+    let p = 0, e = 0; for (const n in bits) { if (bits[n]) p += Math.pow(2, +n); if (prevBits[n] !== undefined && prevBits[n] !== bits[n]) e += Math.pow(2, +n); }
+    prevBits = bits;
+    addSample(DEMO_SAMPLE(s, ms, p, e));
+  }, 40);
+}
+
+// ---------- controls ----------
+let viewAir = true;
+$('v-air').onclick = () => { viewAir = true; $('view-air').style.display = ''; $('view-dials').style.display = 'none'; $('v-air').classList.add('active'); $('v-dials').classList.remove('active'); };
+$('v-dials').onclick = () => { viewAir = false; $('view-air').style.display = 'none'; $('view-dials').style.display = ''; $('v-dials').classList.add('active'); $('v-air').classList.remove('active'); };
+$('yawzero').onclick = yawStartCal;
+$('yawinv').onchange = e => YAW.inv = e.target.checked;
+$('connect').onclick = connect;
+$('stop').onclick = async () => { await send('\x03'); $('stop').disabled = true; setStatus('Stopped (board at REPL)'); };
+$('win').onchange = e => windowSec = +e.target.value;
+$('rate').onchange = e => connected && send(`rate ${e.target.value}\n`);
+$('pause').onclick = () => { paused = !paused; $('pause').textContent = paused ? 'Resume' : 'Pause'; };
+$('csv').onclick = () => {
+  const rows = ['t_s,ax_g,ay_g,az_g,gx_dps,gy_dps,gz_dps,pin_mask,edge_mask,chip_C,imu_C,yaw_deg'];
+  for (const s of samples) rows.push([s.t.toFixed(3), ...s.a, ...s.g, s.p, s.e, s.c, s.i, (s.yaw || 0).toFixed(1)].join(','));
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([rows.join('\n')], { type: 'text/csv' }));
+  a.download = 'atom_matrix_' + new Date().toISOString().replace(/[:.]/g, '-') + '.csv'; a.click();
+};
+
+// ---------- Wi-Fi card ----------
+const wf = { nets: [], busy: false };
+const hexOf = s => Array.from(new TextEncoder().encode(s)).map(b => b.toString(16).padStart(2, '0')).join('');
+function wfState(t) { $('wf-state').textContent = t; }
+function wfBusy(b) { wf.busy = b; $('wf-refresh').disabled = b; $('wf-connect').disabled = b; }
+function wifiOnHello() { wf.nets = []; wfBusy(false); wfState('scanning…'); $('wf-ip').textContent = '–'; $('wf-ping').disabled = true; $('wf-pingres').textContent = '–'; send('wstat\nwscan\n'); wfBusy(true); }
+function wifiMsg(o) {
+  if (o.nets) {
+    wf.nets = o.nets; const sel = $('wf-ssid'), keep = sel.value; sel.innerHTML = '';
+    if (!o.nets.length) sel.innerHTML = '<option value="">(no networks found)</option>';
+    for (const [n, rssi, auth] of o.nets) { const op = document.createElement('option'); op.value = n; op.textContent = `${n}  ·  ${rssi} dBm${auth ? '' : '  ·  open'}`; sel.appendChild(op); }
+    if (keep && o.nets.some(x => x[0] === keep)) sel.value = keep;
+    wfBusy(false); if ($('wf-state').textContent === 'scanning…') wfState('not connected'); return;
+  }
+  if (o.err) { wfBusy(false); if (/ping/.test(o.err) || /not connected/.test(o.err)) $('wf-pingres').textContent = o.err; else wfState(o.err); log('Wi-Fi: ' + o.err, true); return; }
+  if (o.ping) { $('wf-pingres').textContent = `${o.ping[0]} · DNS ${o.ping[1]} ms · TCP ${o.ping[2]} ms`; $('wf-ping').disabled = false; return; }
+  if ('ip' in o) {
+    wfBusy(false);
+    if (o.ip) { $('wf-ip').textContent = o.ip; wfState('connected to ' + (o.ssid || '?')); $('wf-ping').disabled = false; }
+    else { $('wf-ip').textContent = '–'; wfState('not connected'); $('wf-ping').disabled = true; }
+  }
+}
+$('wf-refresh').onclick = () => { if (!connected) return log('Connect to the board first.', true); wfBusy(true); wfState('scanning…'); send('wscan\n'); };
+$('wf-connect').onclick = () => {
+  if (!connected) return log('Connect to the board first.', true);
+  const ssid = $('wf-ssid').value; if (!ssid) return wfState('pick a network first');
+  const net = wf.nets.find(x => x[0] === ssid);
+  $('wf-dlg-ssid').textContent = ssid; $('wf-pw').value = ''; $('wf-pw').type = 'password'; $('wf-show').checked = false;
+  if (net && !net[2]) { wfJoin(ssid, ''); return; }       // open network: no password needed
+  $('wf-dlg').showModal(); $('wf-pw').focus();
+};
+$('wf-show').onchange = e => $('wf-pw').type = e.target.checked ? 'text' : 'password';
+$('wf-cancel').onclick = () => $('wf-dlg').close('cancel');
+$('wf-dlg').addEventListener('close', () => { if ($('wf-dlg').returnValue === 'ok') wfJoin($('wf-ssid').value, $('wf-pw').value); $('wf-pw').value = ''; });
+function wfJoin(ssid, pw) {
+  wfBusy(true); wfState('joining ' + ssid + '…'); $('wf-ip').textContent = '–'; $('wf-ping').disabled = true; $('wf-pingres').textContent = '–';
+  send('wconn ' + hexOf(ssid) + ' ' + (pw ? hexOf(pw) : '-') + '\n');
+}
+$('wf-ping').onclick = () => { if (!connected) return; $('wf-ping').disabled = true; $('wf-pingres').textContent = 'pinging…'; send('wping\n'); };
+
+// ---------- LED matrix card ----------
+const ledState = Array.from({ length: 25 }, () => [0, 0, 0]);
+const ledEls = [];
+const ledGrid = $('ledgrid');
+for (let i = 0; i < 25; i++) { const c = document.createElement('i'); ledGrid.appendChild(c); ledEls.push(c); }
+let ledTimer = null, ledPaint = false;
+const ledRgb = () => hex($('ledcol').value);
+function ledDraw() { ledState.forEach((c, i) => ledEls[i].style.background = `rgb(${c[0]},${c[1]},${c[2]})`); }
+function ledSend() {
+  ledDraw(); clearTimeout(ledTimer);
+  ledTimer = setTimeout(() => {
+    if (!connected) return;
+    const k = $('ledbri').value / 100; let h = '';
+    for (const c of ledState) for (const v of c) h += Math.round(v * k).toString(16).padStart(2, '0');
+    send('leds ' + h + '\n');
+  }, 30);
+}
+function ledPaintCell(i, toggle) {
+  const c = ledRgb(), cur = ledState[i];
+  ledState[i] = (toggle && cur[0] === c[0] && cur[1] === c[1] && cur[2] === c[2]) ? [0, 0, 0] : c; ledSend();
+}
+ledEls.forEach((el, i) => {
+  el.addEventListener('pointerdown', e => { e.preventDefault(); ledPaint = true; ledPaintCell(i, true); });
+  el.addEventListener('pointerenter', () => { if (ledPaint) ledPaintCell(i, false); });
+});
+window.addEventListener('pointerup', () => ledPaint = false);
+ledGrid.addEventListener('touchmove', e => { const t = e.touches[0], el = document.elementFromPoint(t.clientX, t.clientY), i = ledEls.indexOf(el); if (i >= 0) ledPaintCell(i, false); }, { passive: true });
+const ledSet = f => { for (let i = 0; i < 25; i++) ledState[i] = f(i % 5, Math.floor(i / 5), i) || [0, 0, 0]; ledSend(); };
+const hsv = (h, s = 1, v = 1) => { const f = n => { const k = (n + h / 60) % 6; return v - v * s * Math.max(0, Math.min(k, 4 - k, 1)); }; return [f(5), f(3), f(1)].map(x => Math.round(x * 255)); };
+$('led-fill').onclick = () => ledSet(() => ledRgb());
+$('led-clear').onclick = () => { $('led-bubble').checked = false; ledSet(() => null); };
+$('led-rand').onclick = () => ledSet(() => hsv(Math.random() * 360));
+$('led-rain').onclick = () => ledSet((x, y) => hsv((x + y) * 45));
+const HEART = ['.X.X.', 'XXXXX', 'XXXXX', '.XXX.', '..X..'];
+$('led-heart').onclick = () => ledSet((x, y) => HEART[y][x] === 'X' ? ledRgb() : null);
+$('led-ring').onclick = () => ledSet((x, y) => (x === 0 || y === 0 || x === 4 || y === 4) ? ledRgb() : null);
+$('ledbri').oninput = e => { $('ledbriv').textContent = e.target.value + '%'; ledSend(); };
+setInterval(() => {
+  const last = samples[samples.length - 1];
+  if ($('led-bubble').checked && last) {
+    const x = Math.max(0, Math.min(4, Math.round(2 - last.a[0] * 5))), y = Math.max(0, Math.min(4, Math.round(2 + last.a[1] * 5)));
+    for (let i = 0; i < 25; i++) ledState[i] = (i === y * 5 + x) ? ledRgb() : [0, 0, 0];
+    if ($('led-btn').checked && !bit(last.p, 39)) ledState[12] = [255, 255, 255];
+    ledSend();
+  } else if ($('led-btn').checked && last) {
+    const on = !bit(last.p, 39), cur = ledState[12], want = on ? [255, 255, 255] : [0, 0, 0];
+    if (cur[0] !== want[0]) { ledState[12] = want; ledSend(); }
+  }
+}, 100);
+ledDraw();
+</script>
+</body>
+</html>
