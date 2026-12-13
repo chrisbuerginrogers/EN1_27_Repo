@@ -5,6 +5,7 @@
 | [nano/](nano/) | M5Stack NanoC6 (ESP32-C6) | demo, README, pinout, dashboard |
 | [capsule_1.1/](capsule_1.1/) | M5Stack Capsule v1.1 (ESP32-S3) | demo, README, pinout, dashboard |
 | [atoms3r_cam/](atoms3r_cam/) | M5Stack AtomS3R-CAM (ESP32-S3, GC0308 camera) | demo, README, pinout, dashboard |
+| [din_meter/](din_meter/) | M5Stack Din Meter v1.1 (ESP32-S3, encoder, RTC, LCD) | demo, README, pin sticker, dashboard |
 | [sticks3/](sticks3/) | M5Stack StickS3 (ESP32-S3, LCD, PMIC, speaker, IR) | demo, README, pinout, dashboard |
 
 ## Live dashboard
@@ -16,6 +17,8 @@ Open `index.html` in **Chrome or Edge**, pick a board, press **Connect**, and ch
 - AtomS3R-CAM only: live camera view (JPEG over USB serial), IMU, IR LED, and the camera pins.
 - Capsule only: aircraft-style attitude display with a relative yaw heading, and a microphone card with live waveform, spectrum, level meter, recording and WAV download.
 - StickS3 only: battery/power-source readout, button states, and controls for the LCD colour, backlight, beep, IR LED, Grove 5 V and charging.
+- Din Meter only: rotary encoder dial and position plot, real-time clock readout with set-from-computer, battery voltage, and LCD colour / backlight / buzzer controls.
+- Every dashboard has a Wi-Fi card: pick a network, join, see the IP address, and ping google.com.
 - Controls for the RGB LED, buzzer, blue LED and IR. "Save CSV" exports the last 2 minutes.
 
 How it works: on connect the page stops whatever is running on the board, uploads a small streaming program over the REPL (nothing is written to flash), and plots the JSON lines it prints. Press **Disconnect** (or reset the board) to go back to normal; `main.py` on the Capsule starts again on the next reset.
