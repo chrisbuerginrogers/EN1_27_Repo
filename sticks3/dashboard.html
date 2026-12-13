@@ -268,7 +268,7 @@
         <label class="hint">Background <input type="color" id="tx-bg" value="#1f6fd1"></label>
       </div>
       <div style="margin-top:10px;background:#1d1a14;padding:6px;border-radius:8px;display:inline-block;max-width:100%"><canvas id="tx-prev" style="display:block;image-rendering:pixelated;max-width:100%"></canvas></div>
-      <div class="ctl"><button id="tx-send" class="primary">Send to screen</button><button id="tx-clear">Clear screen</button>
+      <div class="ctl"><button id="tx-send" class="primary">Send to screen</button><button id="tx-clear">Clear screen</button><button id="tx-off">Screen off</button><button id="tx-on">Screen on</button>
         <label class="hint"><input type="checkbox" id="tx-live"> send as I type</label><span class="hint" id="tx-stat"></span></div>
       <div class="legend-note" style="font-size:11.5px;color:var(--muted);margin-top:6px">The page draws your text as a 135×240 picture (preview above) and sends it to the board, so no font is needed on the board.</div>
     </section>
@@ -1053,6 +1053,8 @@ const txChanged = () => { txPreview(); if ($('tx-live').checked) { clearTimeout(
 ['tx-in', 'tx-size', 'tx-align', 'tx-fg', 'tx-bg'].forEach(id => $(id).addEventListener('input', txChanged));
 $('tx-send').onclick = txSend;
 $('tx-clear').onclick = () => { if (!connected) { $('tx-stat').textContent = 'Connect to the board first'; return; } const bg = txRgb($('tx-bg').value); send(`lcd ${bg.join(' ')}\n`); $('tx-stat').textContent = 'cleared'; };
+$('tx-off').onclick = () => { if (!connected) { $('tx-stat').textContent = 'Connect to the board first'; return; } send('lcd 0 0 0\nbl 0\n'); $('tx-stat').textContent = 'screen off'; };
+$('tx-on').onclick = async () => { if (!connected) { $('tx-stat').textContent = 'Connect to the board first'; return; } await send('bl 1\n'); await txSend(); };
 txPreview();
 </script>
 </body>

@@ -189,7 +189,7 @@
       <div class="ctl"><input type="color" id="lcdcol" value="#1f6fd1"><button id="lcdfill">Fill LCD</button>
         <label class="hint">Backlight <input type="range" id="bl" min="0" max="100" value="100" style="width:110px"></label></div>
       <div class="ctl"><button id="beep">Beep</button><label class="hint">Pitch <input type="range" id="pitch" min="200" max="4000" value="1000" step="50" style="width:110px"> <b id="pitchv">1000</b> Hz</label>
-        <button id="encz">Zero encoder</button><button id="stop" disabled>Stop streaming</button></div>
+        <button id="encz">Zero encoder</button><button id="stop" disabled>Stop streaming</button><button id="pwroff" title="Cuts power by driving HOLD (G46) low. Only works on battery; on USB power the board stays on.">Power off board</button></div>
       <div class="legend-note" style="font-size:11.5px;color:var(--muted);margin-top:8px">The LCD is driven directly by the dashboard program (nothing is written to flash). The HOLD pin G46 is kept high so the board stays on.</div>
     </section>
     <section class="card">
@@ -251,7 +251,7 @@
         <label class="hint">Background <input type="color" id="tx-bg" value="#1f6fd1"></label>
       </div>
       <div style="margin-top:10px;background:#1d1a14;padding:6px;border-radius:8px;display:inline-block;max-width:100%"><canvas id="tx-prev" style="display:block;image-rendering:pixelated;max-width:100%"></canvas></div>
-      <div class="ctl"><button id="tx-send" class="primary">Send to screen</button><button id="tx-clear">Clear screen</button>
+      <div class="ctl"><button id="tx-send" class="primary">Send to screen</button><button id="tx-clear">Clear screen</button><button id="tx-off">Screen off</button><button id="tx-on">Screen on</button>
         <label class="hint"><input type="checkbox" id="tx-live"> send as I type</label><span class="hint" id="tx-stat"></span></div>
       <div class="legend-note" style="font-size:11.5px;color:var(--muted);margin-top:6px">The page draws your text as a 240×135 picture (preview above) and sends it to the board, so no font is needed on the board.</div>
     </section>
@@ -383,6 +383,7 @@ def cmd(l):
         elif c == "imgclr": imgbuf = bytearray()
         elif c == "imgb": imgbuf.extend(binascii.a2b_base64(w[1]))
         elif c == "imgshow": lcd_img(int(w[1]), int(w[2]), (int(w[3]), int(w[4]), int(w[5])), (int(w[6]), int(w[7]), int(w[8])))
+        elif c == "poweroff": hold.value(0)
         elif c == "lcd": lcd_fill(int(w[1]), int(w[2]), int(w[3]))
         elif c == "bl": backlight(int(w[1]))
         elif c == "encz": cnt = 0
@@ -898,7 +899,10 @@ const txChanged = () => { txPreview(); if ($('tx-live').checked) { clearTimeout(
 ['tx-in', 'tx-size', 'tx-align', 'tx-fg', 'tx-bg'].forEach(id => $(id).addEventListener('input', txChanged));
 $('tx-send').onclick = txSend;
 $('tx-clear').onclick = () => { if (!connected) { $('tx-stat').textContent = 'Connect to the board first'; return; } const bg = txRgb($('tx-bg').value); send(`lcd ${bg.join(' ')}\n`); $('tx-stat').textContent = 'cleared'; };
+$('tx-off').onclick = () => { if (!connected) { $('tx-stat').textContent = 'Connect to the board first'; return; } send('lcd 0 0 0\nbl 0\n'); $('tx-stat').textContent = 'screen off'; };
+$('tx-on').onclick = async () => { if (!connected) { $('tx-stat').textContent = 'Connect to the board first'; return; } await send('bl 100\n'); await txSend(); };
 txPreview();
+$('pwroff').onclick = () => { if (!connected) return log('Connect to the board first.', true); if (confirm('Power off the Din Meter?\n\nThis only works on battery power. On USB power the board stays on; unplug USB to switch it off.')) { send('poweroff\n'); log('Power-off sent (HOLD G46 low). If USB is connected the board stays on.'); } };
 </script>
 </body>
 </html>
