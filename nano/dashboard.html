@@ -482,8 +482,8 @@ async function upload() {
   const code = $('firmware').textContent.split('\n').filter(l => l.trim() && !l.trim().startsWith('#')).join('\n') + '\n';
   // A running main.py (or a long blocking call such as a Wi-Fi scan) can delay Ctrl-C, so retry a few times.
   let ok = false;
-  for (let attempt = 1; attempt <= 5 && !ok; attempt++) {
-    setStatus(`Stopping the running program… (try ${attempt}/5)`, 'busy');
+  for (let attempt = 1; attempt <= 10 && !ok; attempt++) {
+    setStatus(`Stopping the running program… (try ${attempt}/10)`, 'busy');
     rxTail = ''; await send('\x03'); await sleep(150); await send('\x03');
     await waitFor('>>>', 2000);
     rxTail = ''; await send('\x01');
