@@ -190,7 +190,7 @@
         <label class="hint">Backlight <input type="range" id="bl" min="0" max="100" value="100" style="width:110px"></label></div>
       <div class="ctl"><button id="beep">Beep</button><label class="hint">Pitch <input type="range" id="pitch" min="200" max="4000" value="1000" step="50" style="width:110px"> <b id="pitchv">1000</b> Hz</label>
         <button id="encz">Zero encoder</button><button id="stop" disabled>Stop streaming</button><button id="pwroff" title="Cuts power by driving HOLD (G46) low. Only works on battery; on USB power the board stays on.">Power off board</button></div>
-      <div class="legend-note" style="font-size:11.5px;color:var(--muted);margin-top:8px">The LCD is driven directly by the dashboard program (nothing is written to flash). The HOLD pin G46 is kept high so the board stays on.</div>
+      <div class="legend-note" style="font-size:11.5px;color:var(--muted);margin-top:8px">The LCD is driven directly by the dashboard program (nothing is written to flash). The HOLD pin G46 is kept high so the board stays on. Holding the knob for 2 s powers the board off (battery only); to switch it on again, hold the knob about 2 s.</div>
     </section>
     <section class="card">
       <h2>Selected pin <span class="r" id="selname"></span></h2>
@@ -362,6 +362,11 @@ def wping():
 bz = None
 beep_end = 0
 imgbuf = bytearray()
+kd = -1
+def poweroff():
+    if lcd is not None:
+        lcd_fill(0, 0, 0); backlight(0)
+    hold.value(0)
 def lcd_img(w, h, fg, bg):
     if lcd is None: lcd_fill(bg[0], bg[1], bg[2])
     f = struct.pack(">H", ((fg[0] & 0xF8) << 8) | ((fg[1] & 0xFC) << 3) | (fg[2] >> 3))
@@ -383,7 +388,7 @@ def cmd(l):
         elif c == "imgclr": imgbuf = bytearray()
         elif c == "imgb": imgbuf.extend(binascii.a2b_base64(w[1]))
         elif c == "imgshow": lcd_img(int(w[1]), int(w[2]), (int(w[3]), int(w[4]), int(w[5])), (int(w[6]), int(w[7]), int(w[8])))
-        elif c == "poweroff": hold.value(0)
+        elif c == "poweroff": poweroff()
         elif c == "lcd": lcd_fill(int(w[1]), int(w[2]), int(w[3]))
         elif c == "bl": backlight(int(w[1]))
         elif c == "encz": cnt = 0
@@ -417,6 +422,10 @@ while True:
     m = mask(); edges |= m ^ prev; prev = m
     if poll.poll(0): cmd(sys.stdin.readline())
     now = time.ticks_ms()
+    if (m >> 42) & 1: kd = 0
+    elif kd == 0: kd = now | 1
+    elif kd > 0 and time.ticks_diff(now, kd) >= 2000:
+        kd = -1; poweroff()
     if beep_end and time.ticks_diff(now, beep_end) >= 0:
         beep_end = 0; bz.deinit(); bz = None; Pin(3, Pin.OUT, value=0)
     if time.ticks_diff(now, rlast) >= 1000:

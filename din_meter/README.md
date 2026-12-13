@@ -18,13 +18,15 @@ Pin sticker: [din_meter_pinmap.jpg](din_meter_pinmap.jpg) (cropped from M5Stack'
 | Factory firmware | M5's Din Meter demo. **No backup exists:** `read_flash` over USB stalled after about 3 MB (it was skipped before erasing), as on the StickS3. Restore with M5Burner. |
 | MicroPython | **`ESP32_GENERIC_S3`** (the plain build, not the `SPIRAM_OCT` one: this chip has no PSRAM) from [micropython.org/download/ESP32_GENERIC_S3](https://micropython.org/download/ESP32_GENERIC_S3/). |
 | After flashing | It booted MicroPython straight away here. If it stays in the ROM bootloader, power-cycle it (unplug and replug USB, without holding any button). |
-| Files on the board | `boot.py` (holds G46 high), `dinlcd.py` (LCD helper, for the demo), `wifi.json` (optional, git-ignored). |
+| Files on the board | `boot.py` (holds G46 high), `dinlcd.py` (LCD helper), `dinpower.py` (knob-hold power off), `main.py` (= `din_main.py`, optional idle app), `wifi.json` (optional, git-ignored). |
 
 ```sh
 esptool.py --chip esp32s3 --port /dev/cu.usbmodemXXXX erase_flash
 esptool.py --chip esp32s3 --port /dev/cu.usbmodemXXXX write_flash 0x0 ESP32_GENERIC_S3-20260406-v1.28.0.bin
 mpremote connect auto fs cp boot.py :boot.py
 mpremote connect auto fs cp dinlcd.py :dinlcd.py
+mpremote connect auto fs cp dinpower.py :dinpower.py
+mpremote connect auto fs cp din_main.py :main.py          # optional: idle screen + knob-hold power off on every boot
 mpremote connect auto fs cp wifi.json :wifi.json        # optional
 ```
 
@@ -45,9 +47,18 @@ mpremote connect auto fs cp wifi.json :wifi.json        # optional
 | Chip temperature | on-chip | `esp32.mcu_temperature()` | system info |
 | USB | native USB D- G19 / D+ G20 | serial REPL | programming |
 
+## Power on and off
+
+| | How |
+|---|---|
+| **Off** (software) | Hold the knob for 2 s (the idle app, the demo and the dashboard all do this), or press **Power off board** in the dashboard. On battery it cuts power (HOLD G46 low). On USB power the board cannot switch itself off: the screen goes dark and the next knob press restarts it. |
+| **Off** (hardware, battery only) | Press the **RST** button: the small round black button on the **back** (the side with the USB-C port and the green terminal), just left of the Port A / Port B sockets, labelled "RST". |
+| **On** (battery only) | Hold the knob (the WAKE button, G42) for about 2 s. Let go too early and it goes back off, because the program only latches the power (G46) about a second after waking. The hold-to-power-off ignores that first press. |
+| **On** (USB) | Plug in USB. |
+
 ## Things to know
 
-- **Keep G46 (HOLD) high.** On battery only, the board powers off unless G46 is driven high at start-up. [boot.py](boot.py) does it; the dashboard program does too. On USB power it stays on anyway.
+- **Keep G46 (HOLD) high.** (See Power on and off above.) On battery only, the board powers off unless G46 is driven high at start-up. [boot.py](boot.py) does it; the dashboard program does too. On USB power it stays on anyway.
 - **No PSRAM.** Use the plain `ESP32_GENERIC_S3` build. Free heap is about 200 KB, and the default build runs the CPU at 160 MHz.
 - **Battery reading.** G10 sees half of VBAT through a divider. The percentage is a rough linear estimate between 3.3 V and 4.15 V, not a fuel gauge. It reads the battery socket even when running from USB.
 - **RTC stores UTC** in this folder's code, like the Capsule's. The dashboard shows it in your computer's time zone.
@@ -63,6 +74,8 @@ mpremote connect auto fs cp wifi.json :wifi.json        # optional
 | `din_demo.py` | Showcase of every feature above. The knob button skips a section. |
 | `dinlcd.py` | LCD driver and 8×8 font, adapted from the M5StickS3 library (same panel, Din Meter pins, landscape). |
 | `boot.py` | Sets G46 (HOLD) high on boot. |
+| `dinpower.py` | Hold the knob 2 s to power off (battery) or go dark (USB). |
+| `din_main.py` | Idle app: battery volts and encoder count on the LCD, plus the knob-hold power off. Copy to the board as `main.py`. |
 | `dashboard.html` | Live Chrome dashboard (Web Serial): encoder dial and position plot, button, battery plot and gauge, RTC clock with set-from-computer, GPIO states, LCD colour / backlight, buzzer, Wi-Fi card. Open it through `../index.html`, or `?demo=1` for synthetic data. |
 | `din_meter_pinmap.jpg` | Pin sticker. |
 | `wifi.json` | `{"ssid": "...", "password": "..."}`. Git-ignored, optional. |

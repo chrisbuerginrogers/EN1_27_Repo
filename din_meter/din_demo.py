@@ -3,10 +3,10 @@
 # Board:  ESP32-S3FN8 (8 MB flash, no PSRAM), 1.14" ST7789 LCD, rotary encoder with push button,
 #         BM8563 RTC, buzzer, battery input (G10 through a divider), Port A / Port B (HY2.0-4P), 6-36 V input.
 #
-# Needs dinlcd.py (and boot.py, which holds the power latch G46 high) on the board:
-#         mpremote fs cp dinlcd.py :   &&   mpremote fs cp boot.py :
+# Needs dinlcd.py, dinpower.py and boot.py (holds the power latch G46 high) on the board:
+#         mpremote fs cp dinlcd.py :   &&   mpremote fs cp dinpower.py :   &&   mpremote fs cp boot.py :
 # Run:    mpremote run din_demo.py        (or Ctrl+B > "Run on ESP")
-# Copy as main.py to run on every boot.  Press the encoder knob (G42) to skip to the next demo.
+# Copy as main.py to run on every boot.  Press the knob (G42) to skip to the next demo; hold it 2 s to power off.
 # Optional wifi.json {"ssid": "...", "password": "..."} lets the demo join Wi-Fi and set the RTC from NTP.
 
 import time, sys, gc, json, math, machine, esp32
@@ -14,13 +14,12 @@ from machine import Pin, I2C, PWM, ADC
 from dinlcd import Display, WHITE, BLACK
 
 RED, GREEN, BLUE, YELLOW, CYAN = 0xF800, 0x07E0, 0x001F, 0xFFE0, 0x07FF
-hold = Pin(46, Pin.OUT, value=1)                 # HOLD: keeps the board powered on battery
-knob = Pin(42, Pin.IN, Pin.PULL_UP)              # encoder push button (also the wake button)
+from dinpower import hold, knob, long_press      # HOLD (G46) is set high there; hold the knob 2 s to power off
 disp = Display()
 rtc_i2c = I2C(0, sda=Pin(11), scl=Pin(12), freq=100000)
 y_line = 0
 
-def pressed(): return knob.value() == 0
+def pressed(): return long_press(disp)
 
 def screen(title, color=CYAN):
     global y_line
