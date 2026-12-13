@@ -120,21 +120,21 @@
 
   .dash .head { grid-column: 1 / -1; display: grid; gap: 14px; grid-template-columns: minmax(300px, .9fr) minmax(300px, 1.4fr); align-items: stretch; }
   @media (max-width: 900px) { .dash .head { grid-template-columns: 1fr; } }
-  .batpill { display: none; align-items: center; gap: 7px; font-weight: 650; font-variant-numeric: tabular-nums; }
+  .batpill { color: var(--text); font-size: 13px; display: none; align-items: center; gap: 7px; font-weight: 650; font-variant-numeric: tabular-nums; }
   .batico { position: relative; width: 36px; height: 16px; border: 2px solid var(--text); border-radius: 4px; padding: 1px; }
   .batico::after { content: ""; position: absolute; right: -5px; top: 3px; width: 3px; height: 6px; background: var(--text); border-radius: 0 2px 2px 0; }
   .batico i { display: block; height: 100%; width: 0; background: var(--hi); border-radius: 2px; transition: width .3s, background .3s; }
   .batpill small { color: var(--muted); font-weight: 500; }
+  .ttl { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+  .ttl .hint { font-size: 11px; line-height: 1.2; }
 </style>
 </head>
 <body>
 <div id="unsupported">This page needs the Web Serial API: open it in <b>Chrome</b> or <b>Edge</b> on desktop (from a <code>file://</code> path or <code>http://localhost</code>).</div>
 <div class="demo-banner" id="demo-banner">DEMO MODE: synthetic data, no board connected</div>
 <header>
-  <h1>Capsule v1.1 · Live Dashboard</h1>
+  <div class="ttl"><h1>Capsule v1.1 · Live Dashboard</h1><div class="hint" id="devinfo"></div></div>
   <span><span class="dot" id="dot"></span><span id="status">Disconnected</span></span>
-  <span class="hint" id="devinfo"></span>
-  <span class="batpill" id="batpill" title="Battery level"><span class="batico"><i id="batfill"></i></span><span id="batpct">–</span><small id="batv"></small></span>
   <span class="spacer"></span>
   <label class="hint">Window
     <select id="win"><option value="5">5 s</option><option value="10" selected>10 s</option><option value="30">30 s</option><option value="60">60 s</option><option value="120">120 s</option></select>
@@ -173,7 +173,7 @@
       </form>
     </dialog>
     <section class="card">
-      <h2>Device log</h2>
+      <h2>Device log <span class="r"><span class="batpill" id="batpill" title="Battery level"><span class="batico"><i id="batfill"></i></span><span id="batpct">–</span><small id="batv"></small></span></span></h2>
       <div id="console"></div>
     </section>
   </div>
