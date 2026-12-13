@@ -1,0 +1,28 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Run on ESP",
+      "type": "shell",
+      "command": "mpremote connect auto run \"${file}\"",
+      "group": "build",
+      "presentation": { "reveal": "always", "panel": "shared", "clear": true, "focus": true },
+      "problemMatcher": []
+    },
+    {
+      "label": "Open REPL on ESP",
+      "type": "shell",
+      "command": "mpremote connect auto repl",
+      "group": "build",
+      "presentation": { "reveal": "always", "panel": "dedicated", "focus": true },
+      "problemMatcher": []
+    },
+    {
+      "label": "Copy to ESP as main.py (runs on boot)",
+      "type": "shell",
+      "command": "mpremote connect auto fs cp \"${file}\" :main.py + reset",
+      "group": "build",
+      "problemMatcher": []
+    }
+  ]
+}
