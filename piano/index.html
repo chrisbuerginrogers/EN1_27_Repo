@@ -1,0 +1,365 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BLE-MIDI Piano &amp; Instruments (PyScript)</title>
+<script type="module" src="https://pyscript.net/releases/2025.11.2/core.js"></script>
+<style>
+  :root { --bg: #ece2cc; --panel: #f6efdf; --panel2: #e9dec6; --line: #d2c3a2; --text: #2b2619; --muted: #7b6f58; --accent: #1f6fd1; --hi: #1f9d6b; --bad: #c0392b; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  header { display: flex; align-items: center; gap: 14px; padding: 10px 18px; border-bottom: 1px solid var(--line); background: var(--panel); flex-wrap: wrap; }
+  header h1 { font-size: 16px; margin: 0; font-weight: 650; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; background: #b9ad92; display: inline-block; margin-right: 6px; }
+  .dot.on { background: var(--hi); box-shadow: 0 0 8px var(--hi); }
+  .hint { color: var(--muted); font-size: 12px; }
+  main { padding: 14px 18px 30px; display: grid; gap: 14px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; min-width: 0; }
+  .card h2 { margin: 0 0 8px; font-size: 12px; font-weight: 650; color: var(--muted); text-transform: uppercase; letter-spacing: .8px; display: flex; gap: 10px; }
+  .card h2 .r { margin-left: auto; text-transform: none; letter-spacing: 0; font-weight: 500; }
+  .ctl { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-top: 8px; }
+  button, select { background: var(--panel2); color: var(--text); border: 1px solid var(--line); border-radius: 7px; padding: 6px 12px; font: inherit; cursor: pointer; }
+  button:hover { border-color: var(--accent); }
+  button.primary { background: var(--accent); color: #fff; border-color: var(--accent); font-weight: 650; }
+  button:disabled { opacity: .45; cursor: default; }
+  .pill { display: inline-block; padding: 3px 10px; border-radius: 12px; border: 1px solid var(--line); background: var(--panel2); font-weight: 650; font-size: 12px; }
+  .pill.on { background: var(--hi); border-color: var(--hi); color: #fff; }
+  #log { font: 12px/1.4 ui-monospace, Menlo, monospace; background: #f1e9d6; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; height: 96px; overflow: auto; white-space: pre-wrap; }
+  .kwrap { overflow-x: auto; padding-bottom: 6px; }
+  #kbd { position: relative; height: 170px; min-width: 1100px; user-select: none; -webkit-user-select: none; touch-action: none; }
+  .key { position: absolute; top: 0; box-sizing: border-box; cursor: pointer; }
+  .key.wht { bottom: 0; background: linear-gradient(#fff, #f3efe4); border: 1px solid #8a7a5a; border-radius: 0 0 5px 5px; font-size: 10px; color: var(--muted); display: flex; align-items: flex-end; justify-content: center; padding-bottom: 3px; }
+  .key.blk { height: 60%; background: linear-gradient(#3a3426, #1d1a14); border-radius: 0 0 4px 4px; z-index: 2; }
+  .key.wht.on { background: #9fd0ff; } .key.blk.on { background: #1f6fd1; }
+  #unsupported { display: none; background: #fdebc8; color: #7a4b00; padding: 8px 18px; font-size: 13px; }
+  progress { width: 160px; }
+</style>
+</head>
+<body>
+<div id="unsupported">Web Bluetooth is not available in this browser (use Chrome or Edge on desktop or Android). You can still use a Web MIDI input or the on-screen keys.</div>
+<header>
+  <h1>BLE-MIDI Piano &amp; Instruments</h1>
+  <span><span class="dot" id="dot"></span><span id="status">Loading PyScript…</span></span>
+  <span style="flex:1"></span>
+  <span class="hint" id="last">no notes yet</span>
+</header>
+<main>
+  <section class="card">
+    <h2>1 · Instrument <span class="r hint" id="loadstat">not loaded</span></h2>
+    <div class="ctl" style="margin-top:0">
+      <select id="inst"></select>
+      <button id="btn-start" class="primary" disabled>Load instrument</button>
+      <progress id="prog" max="30" value="0" style="display:none"></progress>
+      <label class="hint">Volume <input type="range" id="vol" min="0" max="100" value="80" style="width:120px"></label>
+      <span class="hint">Pedal <span class="pill" id="pedal">sustain</span></span>
+    </div>
+    <div class="hint" style="margin-top:8px">The grand piano loads about 30 short samples; the other instruments are General MIDI sounds (FluidR3) of 2&ndash;3 MB each. Once an instrument is loaded, switching back to it is instant.</div>
+  </section>
+  <section class="card">
+    <h2>2 · MIDI source <span class="r hint" id="srcstat">none</span></h2>
+    <div class="ctl" style="margin-top:0">
+      <button id="btn-ble" disabled>Connect BLE-MIDI board (Bluetooth)</button>
+      <label class="hint"><input type="checkbox" id="allbt"> show all Bluetooth devices</label>
+      <button id="btn-wmidi" disabled style="display:none">Use a MIDI input (Web MIDI)</button>
+    </div>
+    <div class="hint" style="margin-top:8px">First open a board dashboard, click Enable BLE-MIDI, then pick the board here (e.g. &ldquo;StickS3 MIDI&rdquo;). Do not also connect it in macOS Audio MIDI Setup: a board can only have one Bluetooth connection.</div>
+    <div id="log" style="margin-top:8px"></div>
+  </section>
+  <section class="card">
+    <h2>Keyboard <span class="r hint">A0 – C8 · click keys to play · incoming notes light up</span></h2>
+    <div class="kwrap"><div id="kbd"></div></div>
+  </section>
+  <div class="hint" id="selftest"></div>
+  <div class="hint">Grand piano samples: Salamander Grand Piano by Alexander Holm (CC-BY 3.0), from the Tone.js audio repository. Other instruments: FluidR3_GM soundfont (Frank Wen, MIT licence) as packaged by Gleitz's midi-js-soundfonts. Samples are pitch-shifted between sampled notes. Runs in your browser with PyScript (Python); nothing is uploaded.</div>
+</main>
+
+<script type="py">
+import asyncio, re
+from pyscript import document, window, when
+from pyodide.ffi import create_proxy, to_js
+from js import Object, Uint8Array
+
+BASE = "https://tonejs.github.io/audio/salamander/"
+MIDI_SVC = "03b80e5a-ede8-4b33-a751-6ce34ec4c700"
+MIDI_CHR = "7772e5db-3868-4112-a1a9-f2669d106bf3"
+
+def el(i): return document.getElementById(i)
+def status(t, on=None):
+    el("status").textContent = t
+    if on is not None: el("dot").className = "dot on" if on else "dot"
+def log(t):
+    box = el("log"); box.textContent += t + "\n"; box.scrollTop = box.scrollHeight
+def js(o): return to_js(o, dict_converter=Object.fromEntries)
+
+NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
+def note_name(n): return NAMES[n % 12] + str(n // 12 - 1)
+
+# sampled notes of the Salamander set: C, D#, F#, A in every octave, A0 .. C8
+SAMPLES = {}
+for o in range(0, 9):
+    for nm, semi in (("C", 0), ("Ds", 3), ("Fs", 6), ("A", 9)):
+        m = 12 * (o + 1) + semi
+        if 21 <= m <= 108: SAMPLES[m] = nm + str(o)
+
+# ---------------------------------------------------------------- MIDI parsing
+def parse_ble_midi(data):
+    """BLE-MIDI packet -> list of (status, d1, d2). Header byte, then timestamp byte before each message."""
+    msgs = []; i = 1; n = len(data); status = None
+    while i < n:
+        if data[i] & 0x80: i += 1                    # timestamp low byte
+        if i >= n: break
+        if data[i] & 0x80:                           # new status byte
+            status = data[i]; i += 1
+            if status == 0xF0:                       # sysex: skip to the end
+                while i < n and data[i] != 0xF7: i += 1
+                i += 1; status = None; continue
+        if status is None: break                     # data with no status: give up on this packet
+        ln = 1 if (status & 0xF0) in (0xC0, 0xD0) else 2
+        d = list(data[i:i + ln]); i += ln
+        if len(d) == ln: msgs.append((status, d[0], d[1] if ln == 2 else 0))
+    return msgs
+
+# ---------------------------------------------------------------- audio engine
+ctx = None; master = None; buffers = {}; rel_tc = 0.25
+voices = {}; held = set(); sustained = set(); sustain = False
+key_els = {}
+
+def mark_key(n, on):
+    e = key_els.get(n)
+    if e: e.classList.toggle("on", on)
+
+def note_on(n, vel):
+    if not buffers: return
+    release(n, True)
+    base = min(buffers, key=lambda k: abs(k - n))
+    t = ctx.currentTime; v = vel / 127
+    src = ctx.createBufferSource(); src.buffer = buffers[base]; src.playbackRate.value = 2 ** ((n - base) / 12)
+    f = ctx.createBiquadFilter(); f.type = "lowpass"; f.frequency.value = 1500 + 14000 * v * v
+    g = ctx.createGain(); g.gain.value = v ** 1.4
+    src.connect(f); f.connect(g); g.connect(master); src.start(t)
+    voices.setdefault(n, []).append((src, g))
+    held.add(n); sustained.discard(n); mark_key(n, True)
+
+def release(n, fast=False):
+    vs = voices.pop(n, [])
+    if not vs: return
+    t = ctx.currentTime; tc = 0.03 if fast else rel_tc
+    for src, g in vs:
+        g.gain.cancelScheduledValues(t); g.gain.setTargetAtTime(0, t, tc); src.stop(t + tc * 8)
+
+def note_off(n):
+    held.discard(n); mark_key(n, False)
+    if sustain: sustained.add(n)
+    else: release(n)
+
+def set_pedal(down):
+    global sustain
+    sustain = down; el("pedal").classList.toggle("on", down)
+    if not down:
+        for n in list(sustained): release(n)
+        sustained.clear()
+
+def all_off():
+    for n in list(voices): release(n)
+    for n in list(held): mark_key(n, False)
+    held.clear(); sustained.clear()
+
+def handle(status, d1=0, d2=0):
+    t = status & 0xF0
+    if t == 0x90 and d2 > 0:
+        note_on(d1, d2); el("last").textContent = "%s on, velocity %d" % (note_name(d1), d2)
+    elif t == 0x80 or t == 0x90:
+        note_off(d1); el("last").textContent = "%s off" % note_name(d1)
+    elif t == 0xB0 and d1 == 64: set_pedal(d2 >= 64)
+    elif t == 0xB0 and d1 in (120, 123): all_off()
+    log("%02X %02X %02X" % (status, d1, d2))
+
+# ---------------------------------------------------------------- instruments
+GM = "https://gleitz.github.io/midi-js-soundfonts/FluidR3_GM/"
+# key, label, source, release time constant (s)
+INSTRUMENTS = [
+    ("piano", "Grand piano (Salamander)", "sal", 0.25),
+    ("electric_piano_1", "Electric piano", "gm", 0.2),
+    ("harpsichord", "Harpsichord", "gm", 0.05),
+    ("celesta", "Celesta", "gm", 0.3),
+    ("music_box", "Music box", "gm", 0.3),
+    ("vibraphone", "Vibraphone", "gm", 0.3),
+    ("marimba", "Marimba", "gm", 0.12),
+    ("acoustic_guitar_nylon", "Nylon guitar", "gm", 0.2),
+    ("violin", "Violin", "gm", 0.12),
+    ("cello", "Cello", "gm", 0.15),
+    ("string_ensemble_1", "String ensemble", "gm", 0.2),
+    ("church_organ", "Church organ", "gm", 0.07),
+    ("choir_aahs", "Choir", "gm", 0.25),
+    ("flute", "Flute", "gm", 0.1),
+    ("trumpet", "Trumpet", "gm", 0.08),
+]
+INST = {k: (label, src, rel) for k, label, src, rel in INSTRUMENTS}
+FLAT = {"C": 0, "Db": 1, "D": 2, "Eb": 3, "E": 4, "F": 5, "Gb": 6, "G": 7, "Ab": 8, "A": 9, "Bb": 10, "B": 11}
+bank = {}; cur = None; loading = False
+for k, label, src, rel in INSTRUMENTS:
+    o = document.createElement("option"); o.value = k; o.textContent = label; el("inst").appendChild(o)
+
+async def fetch_buffer(url):
+    r = await window.fetch(url)
+    return await ctx.decodeAudioData(await r.arrayBuffer())
+
+async def load_salamander():
+    out = {}
+    async def one(m, name):
+        out[m] = await fetch_buffer(BASE + name + ".mp3"); el("prog").value += 1
+    await asyncio.gather(*[one(m, n) for m, n in SAMPLES.items()])
+    return out
+
+async def load_gm(key):
+    r = await window.fetch(GM + key + "-mp3.js"); text = await r.text()
+    notes = re.findall(r'"([A-G]b?[0-8])":\s*"(data:[^"]+)"', text)
+    out = {}
+    async def one(name, url):
+        m = 12 * (int(name[-1]) + 1) + FLAT[name[:-1]]
+        if m % 3: return                       # decode every 3rd semitone, pitch-shift the rest
+        out[m] = await fetch_buffer(url); el("prog").value += 1
+    await asyncio.gather(*[one(n, u) for n, u in notes])
+    return out
+
+async def load_instrument(key):
+    global ctx, master, cur, rel_tc, loading
+    if loading: return
+    loading = True
+    try:
+        if ctx is None:
+            ctx = window.AudioContext.new()
+            master = ctx.createGain(); master.gain.value = int(el("vol").value) / 100
+            comp = ctx.createDynamicsCompressor(); master.connect(comp); comp.connect(ctx.destination)
+        await ctx.resume()
+        all_off()
+        label, src, rel = INST[key]
+        el("btn-start").disabled = True; el("inst").disabled = True
+        if key not in bank:
+            el("prog").value = 0; el("prog").max = 30; el("prog").style.display = ""
+            el("loadstat").textContent = "loading %s…" % label
+            bank[key] = await (load_salamander() if src == "sal" else load_gm(key))
+        buffers.clear(); buffers.update(bank[key]); cur = key; rel_tc = rel
+        el("loadstat").textContent = "ready · %s · %d samples" % (label, len(buffers)); status(label + " ready", True)
+    except Exception as e:
+        el("loadstat").textContent = "failed: %s" % e; log("load failed: %s" % e)
+        if cur in bank: el("inst").value = cur
+    finally:
+        loading = False; el("prog").style.display = "none"; el("btn-start").disabled = False; el("inst").disabled = False
+
+@when("click", "#btn-start")
+async def on_start(ev=None): await load_instrument(el("inst").value)
+
+@when("change", "#inst")
+async def on_inst(ev=None):
+    if ctx is not None: await load_instrument(el("inst").value)
+
+@when("input", "#vol")
+def set_vol(ev=None):
+    if master: master.gain.value = int(el("vol").value) / 100
+
+# ---------------------------------------------------------------- Bluetooth MIDI
+ble_dev = None
+def on_ble_value(ev):
+    v = ev.target.value
+    data = bytes(Uint8Array.new(v.buffer, v.byteOffset, v.byteLength).to_py())
+    for m in parse_ble_midi(data): handle(*m)
+
+def on_ble_gone(ev=None):
+    el("srcstat").textContent = "Bluetooth device disconnected"; all_off(); status("Disconnected", bool(buffers))
+
+@when("click", "#btn-ble")
+async def connect_ble(ev=None):
+    global ble_dev
+    try:
+        if el("allbt").checked: opts = js({"acceptAllDevices": True, "optionalServices": [MIDI_SVC]})
+        else: opts = js({"filters": [{"services": [MIDI_SVC]}], "optionalServices": [MIDI_SVC]})
+        ble_dev = await window.navigator.bluetooth.requestDevice(opts)
+        el("srcstat").textContent = "connecting to %s…" % ble_dev.name
+        ble_dev.addEventListener("gattserverdisconnected", create_proxy(on_ble_gone))
+        server = await ble_dev.gatt.connect()
+        svc = await server.getPrimaryService(MIDI_SVC)
+        ch = await svc.getCharacteristic(MIDI_CHR)
+        ch.addEventListener("characteristicvaluechanged", create_proxy(on_ble_value))
+        await ch.startNotifications()
+        el("srcstat").textContent = "Bluetooth: %s" % ble_dev.name; log("connected to %s" % ble_dev.name)
+    except Exception as e:
+        el("srcstat").textContent = "Bluetooth failed: %s" % e; log("Bluetooth: %s" % e)
+
+# ---------------------------------------------------------------- Web MIDI
+midi_proxy = None
+def on_midi_msg(ev):
+    d = bytes(ev.data.to_py())
+    if d and d[0] < 0xF0: handle(d[0], d[1] if len(d) > 1 else 0, d[2] if len(d) > 2 else 0)
+
+@when("click", "#btn-wmidi")
+async def connect_wmidi(ev=None):
+    global midi_proxy
+    try:
+        acc = await window.navigator.requestMIDIAccess()
+        midi_proxy = create_proxy(on_midi_msg)
+        def attach(ev=None):
+            names = []
+            for inp in list(acc.inputs.values()):
+                inp.onmidimessage = midi_proxy; names.append(inp.name)
+            el("srcstat").textContent = "Web MIDI: " + (", ".join(names) if names else "no inputs found")
+        acc.onstatechange = create_proxy(attach); attach()
+    except Exception as e:
+        el("srcstat").textContent = "Web MIDI failed: %s" % e; log("Web MIDI: %s" % e)
+
+# ---------------------------------------------------------------- on-screen keyboard
+def build_keys():
+    kb = el("kbd"); nW = 52; w = 100 / nW; wi = 0; blacks = []
+    for n in range(21, 109):
+        pc = n % 12; black = pc in (1, 3, 6, 8, 10)
+        e = document.createElement("div"); e.className = "key " + ("blk" if black else "wht"); key_els[n] = e
+        if not black:
+            e.style.left = "%.4f%%" % (wi * w); e.style.width = "%.4f%%" % w
+            if pc == 0: e.textContent = note_name(n)
+            wi += 1; kb.appendChild(e)
+        else:
+            e.style.left = "%.4f%%" % (wi * w - w * 0.3); e.style.width = "%.4f%%" % (w * 0.6); blacks.append(e)
+        def down(ev, n=n):
+            ev.preventDefault()
+            if not buffers: status("Pick an instrument and click Load first"); return
+            if n not in held: handle(0x90, n, 95)
+        def up(ev=None, n=n):
+            if n in held: handle(0x80, n, 0)
+        def enter(ev, n=n):
+            if ev.buttons & 1: down(ev, n)
+        e.addEventListener("mousedown", create_proxy(down)); e.addEventListener("mouseup", create_proxy(up))
+        e.addEventListener("mouseleave", create_proxy(up)); e.addEventListener("mouseenter", create_proxy(enter))
+        e.addEventListener("touchstart", create_proxy(down)); e.addEventListener("touchend", create_proxy(up))
+    for e in blacks: kb.appendChild(e)
+build_keys()
+
+# ---------------------------------------------------------------- start-up
+if not hasattr(window.navigator, "bluetooth"): el("unsupported").style.display = "block"
+else: el("btn-ble").disabled = False
+if hasattr(window.navigator, "requestMIDIAccess"): el("btn-wmidi").disabled = False
+el("btn-start").disabled = False
+status("Ready: pick an instrument and click Load")
+
+if "selftest" in window.location.search:
+    async def selftest():
+        out = el("selftest")
+        try:
+            assert parse_ble_midi(bytes.fromhex("94c9903c64")) == [(0x90, 60, 100)]
+            assert parse_ble_midi(bytes.fromhex("9694803c00")) == [(0x80, 60, 0)]
+            assert parse_ble_midi(bytes.fromhex("90a1903c64a2903e50")) == [(0x90, 60, 100), (0x90, 62, 80)]   # two messages
+            assert parse_ble_midi(bytes.fromhex("90a1903c64a23e50")) == [(0x90, 60, 100), (0x90, 62, 80)]    # running status
+            await load_instrument("piano")
+            assert len(buffers) == len(SAMPLES), "only %d of %d samples" % (len(buffers), len(SAMPLES))
+            handle(0x90, 60, 100); handle(0x80, 60, 0)
+            n1 = len(buffers)
+            await load_instrument("flute")
+            assert len(buffers) >= 25, "flute: only %d samples" % len(buffers)
+            handle(0x90, 72, 100); handle(0x80, 72, 0)
+            out.textContent = "SELFTEST OK: parser ok, piano %d samples, flute %d samples, audio %s" % (n1, len(buffers), ctx.state)
+        except Exception as e:
+            out.textContent = "SELFTEST FAILED: %s" % e
+    asyncio.ensure_future(selftest())
+</script>
+</body>
+</html>

@@ -8,6 +8,7 @@
 | [din_meter/](din_meter/) | M5Stack Din Meter v1.1 (ESP32-S3, encoder, RTC, LCD) | demo, README, pin sticker, dashboard |
 | [sticks3/](sticks3/) | M5Stack StickS3 (ESP32-S3, LCD, PMIC, speaker, IR) | demo, README, pinout, dashboard |
 | [atom_matrix/](atom_matrix/) | M5 Atom Matrix (ESP32-PICO-D4, 5×5 RGB LEDs, MPU6886 IMU, button, IR) | demo, README, pinout, dashboard |
+| [piano/](piano/) | Grand piano web page (PyScript) that plays the BLE-MIDI notes from the dashboards' keyboards | single page |
 
 ## Live dashboard
 
@@ -17,6 +18,7 @@ Open `index.html` in **Chrome or Edge**, pick a board, press **Connect**, and ch
 - State of every GPIO, with edge highlighting. Click a pin to graph it; header pins can be driven or pulled.
 - AtomS3R-CAM only: live camera view (JPEG over USB serial), IMU, IR LED, and the camera pins.
 - Capsule only: aircraft-style attitude display with a relative yaw heading, and a microphone card with live waveform, spectrum, level meter, recording and WAV download.
+- BLE-MIDI keyboard (all dashboards): a piano keyboard at the bottom; the board advertises as a BLE-MIDI device and sends Note On/Off. `piano/index.html` receives them (Web Bluetooth or Web MIDI) and plays it as a sampled grand piano or one of 14 other instruments.
 - Atom Matrix only: a 5×5 LED painter (colour, brightness, presets, tilt "bubble"), button state, IR LED burst. It has no battery and no screen.
 - StickS3 only: battery/power-source readout, button states, and controls for the LCD colour, backlight, beep, IR LED, Grove 5 V and charging.
 - Din Meter only: rotary encoder dial and position plot, real-time clock readout with set-from-computer, battery voltage, and LCD colour / backlight / buzzer controls.

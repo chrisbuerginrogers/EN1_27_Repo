@@ -39,7 +39,7 @@
   <a class="plink" id="plink">Prices</a>
 </nav>
 <dialog id="prices"><header><b>Board prices · December 2026</b><button id="pclose">Close</button></header><img src="Prices.jpg" alt="Board prices, December 2026"></dialog>
-<iframe id="frame" allow="serial"></iframe>
+<iframe id="frame" allow="serial; bluetooth; midi; autoplay"></iframe>
 <script>
   const frame = document.getElementById('frame'), btns = [...document.querySelectorAll('nav button')];
   function show(dev) {
