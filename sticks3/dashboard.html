@@ -258,6 +258,20 @@
       </div>
       <div class="legend-note">Yaw is integrated from the gyro (the StickS3 has no magnetometer), so it is relative to where you zeroed it and drifts slowly. Keep the board still for 1.5 s when zeroing.</div>
     </section>
+    <section class="card" id="txt-card">
+      <h2>Screen text <span class="r hint">type here, shows on the LCD</span></h2>
+      <textarea id="tx-in" rows="3" placeholder="Type a message…" style="width:100%;font:inherit;padding:7px 9px;border:1px solid var(--line);border-radius:7px;background:#fff;resize:vertical">Hello!</textarea>
+      <div class="ctl">
+        <label class="hint">Size <select id="tx-size"><option value="0" selected>Auto-fit</option><option value="14">14 px</option><option value="20">20 px</option><option value="28">28 px</option><option value="40">40 px</option></select></label>
+        <label class="hint">Align <select id="tx-align"><option value="c" selected>Centred</option><option value="l">Left / top</option></select></label>
+        <label class="hint">Text <input type="color" id="tx-fg" value="#ffffff"></label>
+        <label class="hint">Background <input type="color" id="tx-bg" value="#1f6fd1"></label>
+      </div>
+      <div style="margin-top:10px;background:#1d1a14;padding:6px;border-radius:8px;display:inline-block;max-width:100%"><canvas id="tx-prev" style="display:block;image-rendering:pixelated;max-width:100%"></canvas></div>
+      <div class="ctl"><button id="tx-send" class="primary">Send to screen</button><button id="tx-clear">Clear screen</button>
+        <label class="hint"><input type="checkbox" id="tx-live"> send as I type</label><span class="hint" id="tx-stat"></span></div>
+      <div class="legend-note" style="font-size:11.5px;color:var(--muted);margin-top:6px">The page draws your text as a 135×240 picture (preview above) and sends it to the board, so no font is needed on the board.</div>
+    </section>
   </div>
 </main>
 
@@ -387,8 +401,20 @@ def wping():
         wj({"ping": [ip, d, c]})
     except Exception as e:
         wj({"err": "ping failed: %s" % e})
+imgbuf = bytearray()
+def lcd_img(w, h, fg, bg):
+    if lcd is None: lcd_fill(bg[0], bg[1], bg[2])
+    f = struct.pack(">H", ((fg[0] & 0xF8) << 8) | ((fg[1] & 0xFC) << 3) | (fg[2] >> 3))
+    g = struct.pack(">H", ((bg[0] & 0xF8) << 8) | ((bg[1] & 0xFC) << 3) | (bg[2] >> 3))
+    tbl = [b"".join(f if (k >> (7 - i)) & 1 else g for i in range(8)) for k in range(256)]
+    rb = (w + 7) // 8
+    lcd_cmd(0x2A, struct.pack(">HH", 52, 52 + w - 1)); lcd_cmd(0x2B, struct.pack(">HH", 40, 40 + h - 1)); lcd_cmd(0x2C)
+    dc, cs, sp = lcd
+    dc.value(1); cs.value(0)
+    for r in range(h): sp.write(b"".join(tbl[x] for x in imgbuf[r * rb:(r + 1) * rb])[:w * 2])
+    cs.value(1)
 def cmd(l):
-    global period, ir, ir_end
+    global period, ir, ir_end, imgbuf
     w = l.split()
     if not w: return
     try:
@@ -397,6 +423,9 @@ def cmd(l):
         elif c == "ir":
             if ir: ir.deinit()
             ir = PWM(Pin(46), freq=38000, duty_u16=21000); ir_end = time.ticks_add(time.ticks_ms(), min(int(w[1]), 2000)) | 1
+        elif c == "imgclr": imgbuf = bytearray()
+        elif c == "imgb": imgbuf.extend(binascii.a2b_base64(w[1]))
+        elif c == "imgshow": lcd_img(int(w[1]), int(w[2]), (int(w[3]), int(w[4]), int(w[5])), (int(w[6]), int(w[7]), int(w[8])))
         elif c == "lcd": lcd_fill(int(w[1]), int(w[2]), int(w[3]))
         elif c == "bl": Pin(38, Pin.OUT, value=int(w[1]))
         elif c == "g5v": pm_set(0x06, 8, w[1] == "1")
@@ -968,6 +997,63 @@ function batPill(pct, volts) {
   $('batpill').style.display = 'inline-flex'; $('batpct').textContent = p + '%'; $('batv').textContent = volts.toFixed(2) + ' V';
   const f = $('batfill'); f.style.width = p + '%'; f.style.background = p > 50 ? cssVar('--hi') : p > 20 ? cssVar('--y') : cssVar('--bad');
 }
+
+// ---------- Screen text card ----------
+const LCD_W = 135, LCD_H = 240, TXFONT = '600 %spx -apple-system, "Segoe UI", Roboto, sans-serif';
+const txCv = document.createElement('canvas'); txCv.width = LCD_W; txCv.height = LCD_H;
+const txCtx = txCv.getContext('2d', { willReadFrequently: true });
+function txWrap(text, maxW) {
+  const out = [];
+  const breakLong = w => { const parts = []; let cur = ''; for (const ch of w) { if (txCtx.measureText(cur + ch).width > maxW && cur) { parts.push(cur); cur = ch; } else cur += ch; } parts.push(cur); return parts; };
+  for (const para of text.split('\n')) {
+    let line = '';
+    for (const word of para.split(' ')) {
+      const t = line ? line + ' ' + word : word;
+      if (!line || txCtx.measureText(t).width <= maxW) line = t; else { out.push(line); line = word; }
+    }
+    out.push(line);
+  }
+  return out.flatMap(l => txCtx.measureText(l).width > maxW ? breakLong(l) : [l]);
+}
+function txRender() {
+  const text = $('tx-in').value, pad = 4, centre = $('tx-align').value === 'c';
+  let size = +$('tx-size').value, lines;
+  const fit = s => { txCtx.font = TXFONT.replace('%s', s); lines = txWrap(text, LCD_W - 2 * pad); return lines.length * s * 1.15 <= LCD_H - 2 * pad; };
+  if (!size) { size = 64; while (size > 8 && !fit(size)) size -= 2; fit(size); } else fit(size);
+  txCtx.fillStyle = '#000'; txCtx.fillRect(0, 0, LCD_W, LCD_H); txCtx.fillStyle = '#fff'; txCtx.textBaseline = 'top'; txCtx.textAlign = centre ? 'center' : 'left';
+  const lh = size * 1.15, y0 = centre ? Math.max(pad, (LCD_H - lines.length * lh) / 2) : pad;
+  lines.forEach((l, i) => txCtx.fillText(l, centre ? LCD_W / 2 : pad, y0 + i * lh));
+  const px = txCtx.getImageData(0, 0, LCD_W, LCD_H).data, rb = Math.ceil(LCD_W / 8), bytes = new Uint8Array(rb * LCD_H);
+  for (let y = 0; y < LCD_H; y++) for (let x = 0; x < LCD_W; x++) if (px[(y * LCD_W + x) * 4] > 110) bytes[y * rb + (x >> 3)] |= 0x80 >> (x & 7);
+  return bytes;
+}
+const txRgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+function txPreview() {
+  const bytes = txRender(), rb = Math.ceil(LCD_W / 8), cv = $('tx-prev'); cv.width = LCD_W; cv.height = LCD_H;
+  const c = cv.getContext('2d'), img = c.createImageData(LCD_W, LCD_H), fg = txRgb($('tx-fg').value), bg = txRgb($('tx-bg').value);
+  for (let y = 0; y < LCD_H; y++) for (let x = 0; x < LCD_W; x++) { const on = bytes[y * rb + (x >> 3)] & (0x80 >> (x & 7)), k = (y * LCD_W + x) * 4, col = on ? fg : bg; img.data[k] = col[0]; img.data[k + 1] = col[1]; img.data[k + 2] = col[2]; img.data[k + 3] = 255; }
+  c.putImageData(img, 0, 0); cv.style.width = Math.min(LCD_W * 2, 480) + 'px';
+  return bytes;
+}
+let txBusy = false;
+async function txSend() {
+  const bytes = txPreview();
+  if (!connected) { $('tx-stat').textContent = 'Connect to the board first'; return; }
+  if (txBusy) return; txBusy = true; $('tx-stat').textContent = 'sending…';
+  try {
+    let bin = ''; for (const b of bytes) bin += String.fromCharCode(b);
+    const b64 = btoa(bin); await send('imgclr\n');
+    for (let i = 0; i < b64.length; i += 360) { await send('imgb ' + b64.slice(i, i + 360) + '\n'); await sleep(25); }
+    const fg = txRgb($('tx-fg').value), bg = txRgb($('tx-bg').value);
+    await send(`imgshow ${LCD_W} ${LCD_H} ${fg.join(' ')} ${bg.join(' ')}\n`); $('tx-stat').textContent = 'sent ' + bytes.length + ' bytes';
+  } catch (e) { $('tx-stat').textContent = 'failed: ' + e.message; } finally { txBusy = false; }
+}
+let txTimer = null;
+const txChanged = () => { txPreview(); if ($('tx-live').checked) { clearTimeout(txTimer); txTimer = setTimeout(txSend, 700); } };
+['tx-in', 'tx-size', 'tx-align', 'tx-fg', 'tx-bg'].forEach(id => $(id).addEventListener('input', txChanged));
+$('tx-send').onclick = txSend;
+$('tx-clear').onclick = () => { if (!connected) { $('tx-stat').textContent = 'Connect to the board first'; return; } const bg = txRgb($('tx-bg').value); send(`lcd ${bg.join(' ')}\n`); $('tx-stat').textContent = 'cleared'; };
+txPreview();
 </script>
 </body>
 </html>
