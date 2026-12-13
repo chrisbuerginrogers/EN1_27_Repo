@@ -6,9 +6,13 @@ Pin sticker: [din_meter_pinmap.jpg](din_meter_pinmap.jpg) (cropped from M5Stack'
 
 > **Tested on the board (MicroPython 1.28.0, Dec 2026):** the whole demo ran without errors (system info, LCD, battery, buzzer,
 > RTC, Port scans, Wi-Fi join with NTP setting the RTC, BLE scan), and the dashboard's streamer ran and streamed pins, battery
-> (about 4.03 V) and the RTC. Not verified: the LCD picture and orientation and the buzzer tones (not seen or heard), and the
-> encoder and knob button (nobody turned or pressed them during the test, so the count stayed at 0). Ports A and B found no
-> devices (nothing attached). Please confirm the LCD orientation (`MADCTL` in `dinlcd.py`) and the encoder direction and counts per click.
+> (about 4.03 V) and the RTC. **Confirmed by eye:** text pushed from the dashboard's Screen text card, and the `main.py` splash
+> screen. Screen off/on and the knob-hold power off were used by the user (power off worked). Not verified: the buzzer tones (not
+> heard), the encoder direction and counts per click, and the hold-the-knob wake from battery. Ports A and B found no devices
+> (nothing attached).
+>
+> **Tip:** running `mpremote` commands soft-resets the board, which stops `main.py` and turns the backlight off. Press RST or
+> replug USB to get the splash screen back.
 
 ## Setup
 
