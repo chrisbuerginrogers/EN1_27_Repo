@@ -148,7 +148,7 @@ def mjpeg_server(seconds=60):
         while time.ticks_diff(end, time.ticks_ms()) > 0 and not pressed():
             try: c, _ = srv.accept()
             except OSError: continue
-            c.settimeout(5)
+            c.settimeout(2)
             try:
                 c.recv(512)
                 c.send(b"HTTP/1.0 200 OK\r\nContent-Type: multipart/x-mixed-replace; boundary=f\r\nCache-Control: no-cache\r\n\r\n")
@@ -166,6 +166,7 @@ DEMOS = [system_info, camera_stats, camera_jpeg, imu_demo, ir_demo, button_demo,
 
 def main():
     print("AtomS3R-CAM demo: press the button (G41) to skip a section")
+    time.sleep(3)   # short idle window so Ctrl-C / the dashboard can always get in right after a reset
     for d in DEMOS:
         try: d()
         except Exception as e: print("demo failed:", d.__name__, e)
