@@ -103,6 +103,22 @@
   .camview .badge { position: absolute; left: 8px; top: 8px; background: rgba(0,0,0,.55); color: #fff; font: 600 11px ui-monospace, Menlo, monospace; padding: 3px 7px; border-radius: 5px; display: none; }
   .camctl { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-top: 10px; }
   .camctl input[type=range] { width: 90px; vertical-align: middle; }
+
+  .wf-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 10px; }
+  .wf-row select { flex: 1; min-width: 150px; max-width: 100%; }
+  #wf-dlg { border: 1px solid var(--line); border-radius: 12px; background: var(--panel); color: var(--text); padding: 18px 20px; min-width: 300px; box-shadow: 0 10px 40px rgba(0,0,0,.25); }
+  #wf-dlg::backdrop { background: rgba(43,38,25,.4); }
+  #wf-dlg h3 { margin: 0 0 4px; font-size: 15px; }
+  #wf-dlg input[type=password], #wf-dlg input[type=text] { width: 100%; margin: 10px 0 4px; padding: 7px 9px; font: inherit; border: 1px solid var(--line); border-radius: 7px; background: #fff; }
+  #wf-dlg .btns { display: flex; gap: 8px; justify-content: flex-end; margin-top: 12px; }
+
+  .dash .head { grid-column: 1 / -1; display: grid; gap: 14px; grid-template-columns: minmax(300px, .9fr) minmax(300px, 1.4fr); align-items: stretch; }
+  @media (max-width: 900px) { .dash .head { grid-template-columns: 1fr; } }
+  .batpill { display: none; align-items: center; gap: 7px; font-weight: 650; font-variant-numeric: tabular-nums; }
+  .batico { position: relative; width: 36px; height: 16px; border: 2px solid var(--text); border-radius: 4px; padding: 1px; }
+  .batico::after { content: ""; position: absolute; right: -5px; top: 3px; width: 3px; height: 6px; background: var(--text); border-radius: 0 2px 2px 0; }
+  .batico i { display: block; height: 100%; width: 0; background: var(--hi); border-radius: 2px; transition: width .3s, background .3s; }
+  .batpill small { color: var(--muted); font-weight: 500; }
 </style>
 </head>
 <body>
@@ -125,16 +141,39 @@
 </header>
 
 <main class="dash">
-  <div class="top">
-    <section class="card">
-      <h2>Accelerometer (g) <span class="r hint">BMI270 · ±8 g</span></h2>
-      <div class="legend" id="lg-acc"></div>
-      <div class="chart" id="ch-acc" style="height:190px"></div>
+  <div class="head">
+    <section class="card" id="wifi-card">
+      <h2>Wi-Fi <span class="r hint" id="wf-state">not connected</span></h2>
+      <div class="wf-row">
+        <select id="wf-ssid"><option value="">(connect, then Refresh)</option></select>
+        <button id="wf-refresh">Refresh</button>
+        <button id="wf-connect" class="primary">Connect</button>
+      </div>
+      <div class="row">
+        <div class="stat"><div class="v" id="wf-ip" style="font-size:20px">–</div><div class="l">IP address</div></div>
+        <div class="stat"><button id="wf-ping" disabled>Ping google.com</button></div>
+        <div class="stat"><div class="v" id="wf-pingres" style="font-size:16px">–</div><div class="l">Ping result</div></div>
+      </div>
+      <div class="legend-note" style="font-size:11.5px;color:var(--muted);margin-top:8px">The board has no ICMP ping, so this resolves google.com and opens a TCP connection to port 80, and shows the times. Scanning and joining pause the data stream for a few seconds. The password is sent to the board over USB and is not stored.</div>
     </section>
+    <dialog id="wf-dlg">
+      <form method="dialog" id="wf-form">
+        <h3>Join <span id="wf-dlg-ssid"></span></h3>
+        <div class="hint">Enter the Wi-Fi password.</div>
+        <input type="password" id="wf-pw" autocomplete="off" placeholder="password">
+        <label class="hint"><input type="checkbox" id="wf-show"> show password</label>
+        <div class="btns"><button type="button" id="wf-cancel">Cancel</button><button value="ok" class="primary" id="wf-ok">Connect</button></div>
+      </form>
+    </dialog>
     <section class="card">
-      <h2>Gyroscope (°/s) <span class="r hint">±2000 °/s</span></h2>
-      <div class="legend" id="lg-gyr"></div>
-      <div class="chart" id="ch-gyr"></div>
+      <h2>Status &amp; device log</h2>
+      <div class="row" style="margin-bottom:8px">
+        <div class="stat"><div class="v" id="t-chip">–</div><div class="l">Chip temp °C</div></div>
+        <div class="stat"><div class="v" id="t-imu">–</div><div class="l">IMU temp °C</div></div>
+        <div class="stat"><div class="v" id="hz">–</div><div class="l">IMU samples / s</div></div>
+        <div class="stat"><div class="v" id="camfps2">–</div><div class="l">Camera frames / s</div></div>
+      </div>
+      <div id="console" style="height:150px"></div>
     </section>
   </div>
   <div class="col left">
@@ -181,6 +220,18 @@
       <div class="modes" id="modes"></div>
     </section>
   </div>
+  <div class="top">
+    <section class="card">
+      <h2>Accelerometer (g) <span class="r hint">BMI270 · ±8 g</span></h2>
+      <div class="legend" id="lg-acc"></div>
+      <div class="chart" id="ch-acc" style="height:190px"></div>
+    </section>
+    <section class="card">
+      <h2>Gyroscope (°/s) <span class="r hint">±2000 °/s</span></h2>
+      <div class="legend" id="lg-gyr"></div>
+      <div class="chart" id="ch-gyr"></div>
+    </section>
+  </div>
   <div class="bottom">
     <section class="card">
       <h2>Orientation <span class="r"><span class="segs"><button class="seg active" id="v-air">Aircraft</button><button class="seg" id="v-dials">Dials</button></span></span></h2>
@@ -204,16 +255,6 @@
         <span class="hint" id="yawstat"></span>
       </div>
       <div class="legend-note">Yaw is integrated from the gyro (the board's BMM150 magnetometer is not read here), so it is relative to where you zeroed it and drifts slowly. Keep the board still for 1.5 s when zeroing.</div>
-    </section>
-    <section class="card">
-      <h2>Status &amp; device log</h2>
-      <div class="row" style="margin-bottom:8px">
-        <div class="stat"><div class="v" id="t-chip">–</div><div class="l">Chip temp °C</div></div>
-        <div class="stat"><div class="v" id="t-imu">–</div><div class="l">IMU temp °C</div></div>
-        <div class="stat"><div class="v" id="hz">–</div><div class="l">IMU samples / s</div></div>
-        <div class="stat"><div class="v" id="camfps2">–</div><div class="l">Camera frames / s</div></div>
-      </div>
-      <div id="console" style="height:150px"></div>
     </section>
   </div>
 </main>
@@ -283,6 +324,41 @@ def mask():
     for n, p in P:
         if p.value(): m |= 1 << n
     return m
+import network, json, binascii
+sta = network.WLAN(network.STA_IF)
+def wj(o): print('{"wifi":' + json.dumps(o) + '}')
+def wstat():
+    ok = sta.isconnected()
+    wj({"ip": sta.ifconfig()[0] if ok else None, "ssid": sta.config("ssid") if ok else None})
+def wscan():
+    sta.active(True)
+    r = {}
+    for s in sta.scan():
+        try: n = s[0].decode()
+        except Exception: continue
+        if n and (n not in r or s[3] > r[n][0]): r[n] = (s[3], s[4])
+    wj({"nets": [[n, v[0], v[1]] for n, v in sorted(r.items(), key=lambda x: -x[1][0])]})
+def wconn(ssid, pw):
+    sta.active(True)
+    try: sta.disconnect()
+    except Exception: pass
+    sta.connect(ssid, pw)
+    t = time.ticks_ms()
+    while not sta.isconnected() and time.ticks_diff(time.ticks_ms(), t) < 15000: time.sleep_ms(200)
+    if sta.isconnected(): wj({"ip": sta.ifconfig()[0], "ssid": ssid})
+    else:
+        try: sta.disconnect()
+        except Exception: pass
+        wj({"err": "could not join (wrong password or out of range)"})
+def wping():
+    import socket
+    if not sta.isconnected(): wj({"err": "not connected to Wi-Fi"}); return
+    try:
+        t = time.ticks_ms(); ip = socket.getaddrinfo("google.com", 80)[0][-1][0]; d = time.ticks_diff(time.ticks_ms(), t)
+        s = socket.socket(); s.settimeout(4); t = time.ticks_ms(); s.connect((ip, 80)); c = time.ticks_diff(time.ticks_ms(), t); s.close()
+        wj({"ping": [ip, d, c]})
+    except Exception as e:
+        wj({"err": "ping failed: %s" % e})
 def cmd(l):
     global pend, period, cam_on, csz, cq, cperiod, ir, ir_end, cvf, chm
     w = l.split()
@@ -306,6 +382,10 @@ def cmd(l):
         elif c == "ir":
             if ir: ir.deinit()
             ir = PWM(Pin(47), freq=38000, duty_u16=21000); ir_end = time.ticks_add(time.ticks_ms(), min(int(w[1]), 2000)) | 1
+        elif c == "wstat": wstat()
+        elif c == "wscan": wscan()
+        elif c == "wconn": wconn(binascii.unhexlify(w[1]).decode(), "" if w[2] == "-" else binascii.unhexlify(w[2]).decode())
+        elif c == "wping": wping()
         elif c == "mode":
             n = int(w[1]); x = w[2]
             if n in FREE:
@@ -692,8 +772,9 @@ function handleLine(line) {
   if (line[0] === '{') {
     try {
       const o = JSON.parse(line);
-      if (o.hello) { hello = o; $('devinfo').textContent = `MicroPython ${o.fw} · I2C ${o.i2c.map(a => '0x' + a.toString(16)).join(', ')} · IMU ${o.imu ? 'ready' : 'NOT ready'}`; setStatus('Streaming', 'on'); $('stop').disabled = false; camSetOn(true); send(camCfg() + 'cam 1\n'); }
+      if (o.hello) { hello = o; wifiOnHello(); $('devinfo').textContent = `MicroPython ${o.fw} · I2C ${o.i2c.map(a => '0x' + a.toString(16)).join(', ')} · IMU ${o.imu ? 'ready' : 'NOT ready'}`; setStatus('Streaming', 'on'); $('stop').disabled = false; camSetOn(true); send(camCfg() + 'cam 1\n'); }
       else if (o.f) camFrag(o.f);
+      else if (o.wifi) wifiMsg(o.wifi);
       else { if (!streaming) { streaming = true; setStatus('Streaming', 'on'); $('stop').disabled = false; } addSample(o); }
       return;
     } catch (e) { /* fall through, partial line */ }
@@ -854,6 +935,46 @@ $('csv').onclick = () => {
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([rows.join('\n')], { type: 'text/csv' }));
   a.download = 'atoms3r_cam_' + new Date().toISOString().replace(/[:.]/g, '-') + '.csv'; a.click();
 };
+
+// ---------- Wi-Fi card ----------
+const wf = { nets: [], busy: false };
+const hexOf = s => Array.from(new TextEncoder().encode(s)).map(b => b.toString(16).padStart(2, '0')).join('');
+function wfState(t) { $('wf-state').textContent = t; }
+function wfBusy(b) { wf.busy = b; $('wf-refresh').disabled = b; $('wf-connect').disabled = b; }
+function wifiOnHello() { wf.nets = []; wfBusy(false); wfState('scanning…'); $('wf-ip').textContent = '–'; $('wf-ping').disabled = true; $('wf-pingres').textContent = '–'; send('wstat\nwscan\n'); wfBusy(true); }
+function wifiMsg(o) {
+  if (o.nets) {
+    wf.nets = o.nets; const sel = $('wf-ssid'), keep = sel.value; sel.innerHTML = '';
+    if (!o.nets.length) sel.innerHTML = '<option value="">(no networks found)</option>';
+    for (const [n, rssi, auth] of o.nets) { const op = document.createElement('option'); op.value = n; op.textContent = `${n}  ·  ${rssi} dBm${auth ? '' : '  ·  open'}`; sel.appendChild(op); }
+    if (keep && o.nets.some(x => x[0] === keep)) sel.value = keep;
+    wfBusy(false); if ($('wf-state').textContent === 'scanning…') wfState('not connected'); return;
+  }
+  if (o.err) { wfBusy(false); if (/ping/.test(o.err) || /not connected/.test(o.err)) $('wf-pingres').textContent = o.err; else wfState(o.err); log('Wi-Fi: ' + o.err, true); return; }
+  if (o.ping) { $('wf-pingres').textContent = `${o.ping[0]} · DNS ${o.ping[1]} ms · TCP ${o.ping[2]} ms`; $('wf-ping').disabled = false; return; }
+  if ('ip' in o) {
+    wfBusy(false);
+    if (o.ip) { $('wf-ip').textContent = o.ip; wfState('connected to ' + (o.ssid || '?')); $('wf-ping').disabled = false; }
+    else { $('wf-ip').textContent = '–'; wfState('not connected'); $('wf-ping').disabled = true; }
+  }
+}
+$('wf-refresh').onclick = () => { if (!connected) return log('Connect to the board first.', true); wfBusy(true); wfState('scanning…'); send('wscan\n'); };
+$('wf-connect').onclick = () => {
+  if (!connected) return log('Connect to the board first.', true);
+  const ssid = $('wf-ssid').value; if (!ssid) return wfState('pick a network first');
+  const net = wf.nets.find(x => x[0] === ssid);
+  $('wf-dlg-ssid').textContent = ssid; $('wf-pw').value = ''; $('wf-pw').type = 'password'; $('wf-show').checked = false;
+  if (net && !net[2]) { wfJoin(ssid, ''); return; }       // open network: no password needed
+  $('wf-dlg').showModal(); $('wf-pw').focus();
+};
+$('wf-show').onchange = e => $('wf-pw').type = e.target.checked ? 'text' : 'password';
+$('wf-cancel').onclick = () => $('wf-dlg').close('cancel');
+$('wf-dlg').addEventListener('close', () => { if ($('wf-dlg').returnValue === 'ok') wfJoin($('wf-ssid').value, $('wf-pw').value); $('wf-pw').value = ''; });
+function wfJoin(ssid, pw) {
+  wfBusy(true); wfState('joining ' + ssid + '…'); $('wf-ip').textContent = '–'; $('wf-ping').disabled = true; $('wf-pingres').textContent = '–';
+  send('wconn ' + hexOf(ssid) + ' ' + (pw ? hexOf(pw) : '-') + '\n');
+}
+$('wf-ping').onclick = () => { if (!connected) return; $('wf-ping').disabled = true; $('wf-pingres').textContent = 'pinging…'; send('wping\n'); };
 </script>
 </body>
 </html>

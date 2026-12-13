@@ -16,6 +16,13 @@
   nav button:hover { border-color: var(--accent); }
   nav button.active { border-color: var(--accent); background: #dfeaf8; }
   nav .note { margin-left: auto; color: var(--muted); font-size: 12px; }
+  nav a.plink { color: var(--muted); font-size: 12px; text-decoration: underline; cursor: pointer; margin-left: 12px; }
+  nav a.plink:hover { color: var(--accent); }
+  dialog#prices { border: 1px solid var(--line); border-radius: 12px; background: var(--panel); padding: 14px 16px 16px; max-width: min(760px, 94vw); box-shadow: 0 10px 40px rgba(0,0,0,.3); }
+  dialog#prices::backdrop { background: rgba(43,38,25,.45); }
+  dialog#prices header { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 8px; background: none; border: 0; padding: 0; }
+  dialog#prices img { display: block; max-width: 100%; max-height: 78vh; }
+  dialog#prices button { background: var(--panel); border: 1px solid var(--line); border-radius: 7px; padding: 4px 12px; font: inherit; cursor: pointer; }
   iframe { flex: 1; width: 100%; border: 0; background: var(--bg); }
 </style>
 </head>
@@ -26,9 +33,10 @@
   <button data-dev="capsule" data-src="capsule_1.1/dashboard.html">Capsule v1.1<small>ESP32-S3 · IMU, RTC, battery, 25 pins</small></button>
   <button data-dev="atoms3r_cam" data-src="atoms3r_cam/dashboard.html">AtomS3R-CAM<small>ESP32-S3 · camera, IMU, IR, 27 pins</small></button>
   <button data-dev="sticks3" data-src="sticks3/dashboard.html">StickS3<small>ESP32-S3 · LCD, IMU, battery, IR, 29 pins</small></button>
-  <button data-dev="prices" data-src="prices.html">Prices<small>Dec 2026 · USD</small></button>
   <span class="note">Plug in one board at a time. Switching releases the serial port.</span>
+  <a class="plink" id="plink">Prices</a>
 </nav>
+<dialog id="prices"><header><b>Board prices · December 2026</b><button id="pclose">Close</button></header><img src="Prices.jpg" alt="Board prices, December 2026"></dialog>
 <iframe id="frame" allow="serial"></iframe>
 <script>
   const frame = document.getElementById('frame'), btns = [...document.querySelectorAll('nav button')];
@@ -38,6 +46,10 @@
     frame.src = b.dataset.src + (/[?&]demo/.test(location.search) ? '?demo=1' : '');
     localStorage.setItem('m5dev', b.dataset.dev); history.replaceState(null, '', '#' + b.dataset.dev);
   }
+  const pd = document.getElementById('prices');
+  document.getElementById('plink').onclick = () => pd.showModal();
+  document.getElementById('pclose').onclick = () => pd.close();
+  pd.addEventListener('click', e => { if (e.target === pd) pd.close(); });
   btns.forEach(b => b.onclick = () => show(b.dataset.dev));
   show(location.hash.slice(1) || localStorage.getItem('m5dev') || 'capsule');
 </script>
