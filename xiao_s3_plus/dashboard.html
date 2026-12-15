@@ -1,0 +1,862 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>XIAO ESP32-S3 Plus Live Dashboard</title>
+<style>
+  :root {
+    --bg: #ece2cc; --panel: #f6efdf; --panel2: #e9dec6; --line: #d2c3a2; --text: #2b2619; --muted: #7b6f58;
+    --x: #1f6fd1; --y: #d97706; --z: #0f9d6a; --accent: #1f6fd1; --bad: #c0392b; --hi: #1f9d6b;
+    --io: #1f6fd1; --sensor: #8e5bd0; --cam: #d6336c; --power: #c0392b; --ui: #0f9d6a; --na: #b9ad92;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  header { display: flex; align-items: center; gap: 14px; padding: 10px 18px; border-bottom: 1px solid var(--line); background: var(--panel); position: sticky; top: 0; z-index: 5; flex-wrap: wrap; }
+  header h1 { font-size: 16px; margin: 0; font-weight: 650; letter-spacing: .2px; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--na); display: inline-block; margin-right: 6px; }
+  .dot.on { background: var(--hi); box-shadow: 0 0 8px var(--hi); }
+  .dot.busy { background: var(--y); }
+  .spacer { flex: 1; }
+  button, select, input[type=color] { background: var(--panel2); color: var(--text); border: 1px solid var(--line); border-radius: 7px; padding: 6px 12px; font: inherit; cursor: pointer; }
+  button:hover { border-color: var(--accent); }
+  button.primary { background: var(--accent); color: #fff; border-color: var(--accent); font-weight: 650; }
+  button:disabled { opacity: .45; cursor: default; }
+  input[type=color] { padding: 0; width: 38px; height: 30px; }
+  main { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(320px, 1fr) minmax(300px, .95fr); gap: 14px; padding: 14px 18px 30px; }
+  @media (max-width: 1300px) { main { grid-template-columns: minmax(0,1fr) minmax(300px, 420px); } }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+  .col { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; min-width: 0; }
+  .card h2 { margin: 0 0 8px; font-size: 12px; font-weight: 650; color: var(--muted); text-transform: uppercase; letter-spacing: .8px; display: flex; align-items: center; gap: 10px; }
+  .card h2 .r { margin-left: auto; text-transform: none; letter-spacing: 0; font-weight: 500; }
+  .chart { position: relative; height: 190px; }
+  .chart.tall { height: 230px; }
+  .chart canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .row { display: flex; gap: 14px; flex-wrap: wrap; align-items: center; }
+  .stat { min-width: 90px; }
+  .stat .v { font-size: 26px; font-weight: 650; font-variant-numeric: tabular-nums; line-height: 1.1; }
+  .stat .l { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .6px; }
+  .bar { height: 8px; background: var(--panel2); border-radius: 5px; overflow: hidden; margin-top: 6px; width: 160px; }
+  .bar > i { display: block; height: 100%; background: var(--hi); width: 0; transition: width .3s; }
+  .att { display: flex; gap: 14px; align-items: center; }
+  .att canvas { width: 150px; height: 150px; flex: none; }
+  .legend { display: flex; gap: 14px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; margin-bottom: 4px; flex-wrap: wrap; }
+  .legend b { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
+  /* pins */
+  .pins { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 7px; }
+  .pin { position: relative; text-align: left; padding: 6px 8px 6px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel2); overflow: hidden; line-height: 1.2; }
+  .pin::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: var(--c, var(--na)); }
+  .pin .n { font-weight: 650; font-size: 13px; display: flex; justify-content: space-between; align-items: center; }
+  .pin .f { font-size: 10.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pin .s { font-size: 10px; font-weight: 700; padding: 1px 5px; border-radius: 4px; background: #e0d3b6; color: var(--muted); }
+  .pin.hi .s { background: var(--hi); color: #fff; }
+  .pin.hi { border-color: #2f8f68; background: #d9f0e3; }
+  .pin.sel { outline: 2px solid var(--accent); outline-offset: -1px; }
+  .pin.flash { animation: fl .45s ease-out; }
+  .pin.na { opacity: .45; cursor: default; }
+  @keyframes fl { from { box-shadow: 0 0 0 3px #d97706; } to { box-shadow: 0 0 0 0 transparent; } }
+  .pinlegend { display: flex; gap: 12px; flex-wrap: wrap; font-size: 11px; color: var(--muted); margin-top: 8px; }
+  .pinlegend b { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 4px; }
+  .sel-info { display: flex; gap: 18px; flex-wrap: wrap; margin-bottom: 6px; font-variant-numeric: tabular-nums; }
+  .sel-info .stat .v { font-size: 20px; }
+  #console { font: 11.5px/1.35 ui-monospace, Menlo, monospace; color: #4a412f; background: #f1e9d6; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; height: 110px; overflow: auto; white-space: pre-wrap; }
+  #console .err { color: var(--bad); }
+  .hint { color: var(--muted); font-size: 12px; }
+  .modes { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+  .modes button { padding: 4px 9px; font-size: 12px; }
+  .modes button.active { border-color: var(--accent); color: var(--accent); }
+  #unsupported { display: none; background: #f8d7d2; color: #7a1d12; padding: 12px 18px; border-bottom: 1px solid #e2a79f; }
+  .boardwrap { position: relative; line-height: 0; border-radius: 8px; overflow: hidden; background: #fff; border: 1px solid var(--line); }
+  .boardwrap img { max-width: 100%; max-height: 720px; width: auto; height: auto; display: block; margin: 0 auto; }
+  .pill { display: inline-block; padding: 3px 10px; border-radius: 12px; border: 1px solid var(--line); background: var(--panel2); font-weight: 650; font-size: 12px; }
+  .pill.on { background: var(--hi); border-color: var(--hi); color: #fff; }
+  .ctl { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-top: 10px; }
+  .hs { position: absolute; padding: 0; background: transparent; border: 2px dashed rgba(31,111,209,.55); border-radius: 10px; cursor: pointer; line-height: 1; }
+  .hs:hover { background: rgba(31,111,209,.12); border-color: var(--accent); }
+  .hs.hi { border: 3px solid var(--hi); background: rgba(31,157,107,.28); box-shadow: 0 0 10px rgba(31,157,107,.7); }
+  .hs.sel { outline: 3px solid var(--y); outline-offset: 2px; }
+  .hs.flash { animation: fl .45s ease-out; }
+  .hs .chip { position: absolute; right: -3px; top: -9px; font: 700 10px/1 -apple-system, sans-serif; padding: 2px 4px; border-radius: 4px; background: #6d6350; color: #fff; pointer-events: none; display: none; }
+  .hs.hi .chip { background: var(--hi); display: block; }
+  .hs.nochip .chip { display: none !important; }
+  .legend-note { font-size: 11.5px; color: var(--muted); margin-top: 6px; line-height: 1.35; }
+  .demo-banner { background: #fdebc8; color: #7a4b00; text-align: center; padding: 4px; font-size: 12px; display: none; }
+
+  .dash { display: grid; grid-template-columns: minmax(250px, .8fr) minmax(360px, 1.3fr) minmax(280px, .9fr); gap: 14px; padding: 14px 18px 30px; align-items: stretch; }
+  .dash .top, .dash .bottom { grid-column: 1 / -1; display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
+  .dash .bottom { grid-template-columns: 1fr 1fr; }
+  @media (max-width: 720px) { .dash .bottom { grid-template-columns: 1fr; } }
+  .dash .col { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+  .dash .col > .card:last-child { flex: 1; }
+  @media (max-width: 1100px) { .dash { grid-template-columns: 1fr 1fr; } .dash .center { grid-column: 1 / -1; order: -1; } }
+  @media (max-width: 720px) { .dash { grid-template-columns: 1fr; } }
+  .dials { display: flex; gap: 10px; justify-content: space-around; flex-wrap: wrap; }
+  .dial { text-align: center; }
+  .dial canvas { width: 140px; height: 140px; }
+    .segs { display: inline-flex; gap: 0; }
+  .seg { padding: 3px 10px; font-size: 12px; border-radius: 0; text-transform: none; letter-spacing: 0; }
+  .seg:first-child { border-radius: 6px 0 0 6px; } .seg:last-child { border-radius: 0 6px 6px 0; border-left: 0; }
+  .seg.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+  .dial .dl { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .6px; margin-top: 2px; }
+  .dash .bottom .wide { grid-column: 1 / -1; }
+
+  .wf-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 10px; }
+  .wf-row select { flex: 1; min-width: 150px; max-width: 100%; }
+  #wf-dlg { border: 1px solid var(--line); border-radius: 12px; background: var(--panel); color: var(--text); padding: 18px 20px; min-width: 300px; box-shadow: 0 10px 40px rgba(0,0,0,.25); }
+  #wf-dlg::backdrop { background: rgba(43,38,25,.4); }
+  #wf-dlg h3 { margin: 0 0 4px; font-size: 15px; }
+  #wf-dlg input[type=password], #wf-dlg input[type=text] { width: 100%; margin: 10px 0 4px; padding: 7px 9px; font: inherit; border: 1px solid var(--line); border-radius: 7px; background: #fff; }
+  #wf-dlg .btns { display: flex; gap: 8px; justify-content: flex-end; margin-top: 12px; }
+
+  .dash .head { grid-column: 1 / -1; display: grid; gap: 14px; grid-template-columns: minmax(300px, .9fr) minmax(300px, 1.4fr); align-items: stretch; }
+  @media (max-width: 900px) { .dash .head { grid-template-columns: 1fr; } }
+  .batpill { color: var(--text); font-size: 13px; display: none; align-items: center; gap: 7px; font-weight: 650; font-variant-numeric: tabular-nums; }
+  .batico { position: relative; width: 36px; height: 16px; border: 2px solid var(--text); border-radius: 4px; padding: 1px; }
+  .batico::after { content: ""; position: absolute; right: -5px; top: 3px; width: 3px; height: 6px; background: var(--text); border-radius: 0 2px 2px 0; }
+  .batico i { display: block; height: 100%; width: 0; background: var(--hi); border-radius: 2px; transition: width .3s, background .3s; }
+  .batpill small { color: var(--muted); font-weight: 500; }
+  .ledgrid { display: grid; grid-template-columns: repeat(5, 44px); gap: 6px; background: #1d1a14; padding: 10px; border-radius: 10px; width: max-content; user-select: none; touch-action: none; }
+  .ledgrid i { width: 44px; height: 44px; border-radius: 6px; background: #000; border: 1px solid #3a3426; cursor: pointer; display: block; }
+  .ledrow { display: flex; gap: 16px; flex-wrap: wrap; align-items: flex-start; }
+  .ledrow .ctl { margin-top: 0; max-width: 280px; }
+  .ttl { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+  .ttl .hint { font-size: 11px; line-height: 1.2; }
+  a.pianolink { font-size: 22px; font-weight: 700; color: var(--accent); text-decoration: none; line-height: 1.1; }
+  a.pianolink:hover { text-decoration: underline; }
+  .kbd { position: relative; height: 110px; user-select: none; -webkit-user-select: none; touch-action: none; margin-top: 8px; }
+  .key { position: absolute; top: 0; box-sizing: border-box; cursor: pointer; }
+  .key.wht { bottom: 0; background: #fff; border: 1px solid #8a7a5a; border-radius: 0 0 6px 6px; font-size: 10px; color: var(--muted); display: flex; align-items: flex-end; justify-content: center; padding-bottom: 3px; }
+  .key.blk { height: 62%; background: #2b2619; border-radius: 0 0 4px 4px; z-index: 2; }
+  .key.wht.on { background: #9fd0ff; } .key.blk.on { background: #1f6fd1; }
+</style>
+</head>
+<body>
+<div id="unsupported">This page needs the Web Serial API: open it in <b>Chrome</b> or <b>Edge</b> on desktop (from a <code>file://</code> path or <code>http://localhost</code>).</div>
+<div class="demo-banner" id="demo-banner">DEMO MODE: synthetic data, no board connected</div>
+<header>
+  <div class="ttl"><h1>XIAO ESP32-S3 Plus · Live Dashboard</h1><div class="hint" id="devinfo"></div></div>
+  <span><span class="dot" id="dot"></span><span id="status">Disconnected</span></span>
+  <span class="spacer"></span>
+  <label class="hint">Window
+    <select id="win"><option value="5">5 s</option><option value="10" selected>10 s</option><option value="30">30 s</option><option value="60">60 s</option><option value="120">120 s</option></select>
+  </label>
+  <label class="hint">Rate
+    <select id="rate"><option value="10">10 Hz</option><option value="25" selected>25 Hz</option><option value="50">50 Hz</option></select>
+  </label>
+  <button id="pause">Pause</button>
+  <button id="csv">Save CSV</button>
+  <button id="connect" class="primary">Connect</button>
+</header>
+
+<main class="dash">
+  <div class="head">
+    <section class="card" id="wifi-card">
+      <h2>Wi-Fi <span class="r hint" id="wf-state">not connected</span></h2>
+      <div class="wf-row">
+        <select id="wf-ssid"><option value="">(connect, then Refresh)</option></select>
+        <button id="wf-refresh">Refresh</button>
+        <button id="wf-connect" class="primary">Connect</button>
+      </div>
+      <div class="row">
+        <div class="stat"><div class="v" id="wf-ip" style="font-size:20px">–</div><div class="l">IP address</div></div>
+        <div class="stat"><button id="wf-ping" disabled>Ping google.com</button></div>
+        <div class="stat"><div class="v" id="wf-pingres" style="font-size:16px">–</div><div class="l">Ping result</div></div>
+      </div>
+      <div class="legend-note" style="font-size:11.5px;color:var(--muted);margin-top:8px">The board has no ICMP ping, so this resolves google.com and opens a TCP connection to port 80, and shows the times. Scanning and joining pause the data stream for a few seconds. The password is sent to the board over USB and is not stored.</div>
+    </section>
+    <dialog id="wf-dlg">
+      <form method="dialog" id="wf-form">
+        <h3>Join <span id="wf-dlg-ssid"></span></h3>
+        <div class="hint">Enter the Wi-Fi password.</div>
+        <input type="password" id="wf-pw" autocomplete="off" placeholder="password">
+        <label class="hint"><input type="checkbox" id="wf-show"> show password</label>
+        <div class="btns"><button type="button" id="wf-cancel">Cancel</button><button value="ok" class="primary" id="wf-ok">Connect</button></div>
+      </form>
+    </dialog>
+    <section class="card">
+      <h2>Status &amp; device log</h2>
+      <div class="row" style="margin-bottom:8px">
+        <div class="stat"><div class="v" id="t-chip">–</div><div class="l">Chip temp °C</div></div>
+        <div class="stat"><div class="v" id="t-bat">–</div><div class="l">Battery V (÷2 assumed)</div></div>
+        <div class="stat"><div class="v" id="hz">–</div><div class="l">Samples / s</div></div>
+        
+      </div>
+      <div id="console" style="height:150px"></div>
+    </section>
+  </div>
+  <div class="col left">
+    <section class="card">
+      <h2>GPIO states <span class="r hint">click a pin to graph it</span></h2>
+      <div class="pins" id="pins"></div>
+      <div class="pinlegend" id="pinlegend"></div>
+    </section>
+  </div>
+  <div class="col center">
+    <section class="card">
+      <h2>XIAO ESP32-S3 Plus pinout <span class="r hint">from the Seeed wiki</span></h2>
+      <div class="boardwrap" id="boardwrap"><img src="xiao_s3_plus_pinout.jpg" alt="pinout"></div>
+      <div class="legend-note">Live pin states are in the GPIO list on the left; click a pin there to graph it. Every pin except G0 (BOOT) and G21 (user LED) can be driven or pulled. Pin names D0&ndash;D19 are Seeed&rsquo;s; the list shows the GPIO number.</div>
+    </section>
+  </div>
+  <div class="col right">
+    <section class="card">
+      <h2>Button, LED &amp; analog <span class="r hint">BOOT G0 · user LED G21</span></h2>
+      <div class="row">
+        <div class="stat"><div class="l" style="margin-bottom:4px">BOOT button</div><span class="pill" id="keyA">pressed</span></div>
+        <div class="stat"><div class="v" id="an-v">–</div><div class="l">Analog pin V</div></div>
+        <div class="stat"><div class="v" id="bat-v">–</div><div class="l">Battery V</div></div>
+      </div>
+      <div class="ctl">
+        <button id="led-on">LED on</button><button id="led-off">LED off</button><button id="led-blink">Blink</button>
+        <button id="stop" disabled>Stop streaming</button>
+      </div>
+      <div class="legend-note">The user LED is wired active-low (the dashboard handles that). The dashboard program runs from RAM and writes nothing to flash. The battery figure reads GPIO10 and assumes a 2:1 divider; with no battery fitted it just shows what the charger supplies.</div>
+    </section>
+    <section class="card">
+      <h2>Selected pin <span class="r" id="selname"></span></h2>
+      <div class="sel-info">
+        <div class="stat"><div class="v" id="sel-state">–</div><div class="l">State</div></div>
+        <div class="stat"><div class="v" id="sel-edges">–</div><div class="l">Edges in window</div></div>
+        <div class="stat"><div class="v" id="sel-duty">–</div><div class="l">Time HIGH</div></div>
+      </div>
+      <div class="chart" id="ch-pin" style="height:130px"></div>
+      <div class="modes" id="modes"></div>
+    </section>
+  </div>
+  <div class="top">
+    <section class="card">
+      <h2>Analog input (V) <span class="r"><select id="an-pin"></select></span></h2>
+      <div class="chart" id="ch-an"></div>
+      <div class="legend-note">12-bit ADC with 11 dB attenuation: about 0&ndash;3.1 V. A pin with nothing connected floats and reads noise. Wi-Fi blocks ADC2 pins (G11&ndash;G20), so only ADC1 pins (G1&ndash;G10) are offered.</div>
+    </section>
+    <section class="card">
+      <h2>Battery (V) <span class="r hint">GPIO10, ADC_BAT</span></h2>
+      <div class="chart" id="ch-bat"></div>
+    </section>
+  </div>
+  <div class="bottom">
+    <section class="card wide">
+      <h2>PWM output <span class="r hint">any free pin</span></h2>
+      <div class="ctl" style="margin-top:0">
+        <label class="hint">Pin <select id="pwm-pin"></select></label>
+        <label class="hint">Frequency <input type="number" id="pwm-f" value="1000" min="1" max="1000000" style="width:100px"> Hz</label>
+        <label class="hint">Duty <input type="range" id="pwm-d" min="0" max="100" value="50" style="width:140px"> <span id="pwm-dv">50%</span></label>
+        <button id="pwm-go" class="primary">Start</button><button id="pwm-stop">Stop</button>
+      </div>
+      <div class="legend-note">Starts a PWM signal on the chosen pin; watch it in the GPIO list, or connect an LED with a resistor, a buzzer or a scope. Changing a pin&rsquo;s mode in the Selected pin card stops its PWM.</div>
+    </section>
+  </div>
+    <section class="card" id="midi-card" style="grid-column: 1 / -1">
+      <h2>BLE-MIDI keyboard <span class="hint" id="midi-state">off</span><a class="r pianolink" href="../piano/index.html" target="_blank" rel="noopener">Open the piano &#8599;</a></h2>
+      <div class="ctl" style="margin-top:0">
+        <button id="midi-en" class="primary">Enable BLE-MIDI on the board</button>
+        <button id="midi-dn">Octave −</button><span class="pill" id="midi-oct">C4</span><button id="midi-up">Octave +</button>
+        <label class="hint">Velocity <input type="range" id="midi-vel" min="1" max="127" value="100" style="width:110px"></label>
+      </div>
+      <div class="kbd" id="kbd"></div>
+      <div class="legend-note">Press a key to send Note On, release (or move off it) to send Note Off. The board advertises over Bluetooth as a BLE-MIDI device and the page sends it the notes over USB. On a Mac: Audio MIDI Setup &rarr; Window &rarr; Show MIDI Studio &rarr; Bluetooth, then Connect; on iOS use the Bluetooth MIDI devices setting of a synth app such as GarageBand.</div>
+    </section>
+</main>
+
+<!-- MicroPython program uploaded to the board over the raw REPL. Nothing is written to flash. -->
+<script type="text/plain" id="firmware">
+import sys, time, select, math
+from machine import Pin, PWM, ADC
+import esp32
+PINS = (0,1,2,3,4,5,6,7,8,9,11,12,13,21,38,39,40,41,42,43,44)
+FREE = (1,2,3,4,5,6,7,8,9,11,12,13,38,39,40,41,42,43,44)
+led = Pin(21, Pin.OUT, value=1)
+P = [(n, Pin(n)) for n in PINS]
+for n in FREE: Pin(n, Pin.IN)
+Pin(0, Pin.IN, Pin.PULL_UP)
+poll = select.poll(); poll.register(sys.stdin, select.POLLIN)
+badc = ADC(Pin(10), atten=ADC.ATTN_11DB)
+adc = None; adc_pin = 0
+pw = {}
+blink = 0
+import network, json, binascii
+sta = network.WLAN(network.STA_IF)
+def wj(o): print('{"wifi":' + json.dumps(o) + '}')
+def wstat():
+    ok = sta.isconnected()
+    wj({"ip": sta.ifconfig()[0] if ok else None, "ssid": sta.config("ssid") if ok else None})
+def wscan():
+    sta.active(True)
+    r = {}
+    for s in sta.scan():
+        try: n = s[0].decode()
+        except Exception: continue
+        if n and (n not in r or s[3] > r[n][0]): r[n] = (s[3], s[4])
+    wj({"nets": [[n, v[0], v[1]] for n, v in sorted(r.items(), key=lambda x: -x[1][0])]})
+def wconn(ssid, pw):
+    sta.active(True)
+    try: sta.disconnect()
+    except Exception: pass
+    sta.connect(ssid, pw)
+    t = time.ticks_ms()
+    while not sta.isconnected() and time.ticks_diff(time.ticks_ms(), t) < 15000: time.sleep_ms(200)
+    if sta.isconnected(): wj({"ip": sta.ifconfig()[0], "ssid": ssid})
+    else:
+        try: sta.disconnect()
+        except Exception: pass
+        wj({"err": "could not join (wrong password or out of range)"})
+def wping():
+    import socket
+    if not sta.isconnected(): wj({"err": "not connected to Wi-Fi"}); return
+    try:
+        t = time.ticks_ms(); ip = socket.getaddrinfo("google.com", 80)[0][-1][0]; d = time.ticks_diff(time.ticks_ms(), t)
+        s = socket.socket(); s.settimeout(4); t = time.ticks_ms(); s.connect((ip, 80)); c = time.ticks_diff(time.ticks_ms(), t); s.close()
+        wj({"ping": [ip, d, c]})
+    except Exception as e:
+        wj({"err": "ping failed: %s" % e})
+_ble = None; _mh = None; _mc = set(); _madp = b""; _mrsp = b""
+def _mirq(ev, d):
+    if ev == 1:
+        _mc.add(d[0]); print('{"midi":{"conn":%d}}' % len(_mc))
+    elif ev == 2:
+        _mc.discard(d[0]); print('{"midi":{"conn":%d}}' % len(_mc)); _madv()
+def _madv():
+    try: _ble.gap_advertise(100000, _madp, resp_data=_mrsp)
+    except Exception as e: print("#midi adv:", e)
+def mid_start(name):
+    global _ble, _mh, _madp, _mrsp
+    import bluetooth
+    b = bluetooth.BLE(); b.active(False); b.active(True); _mc.clear()
+    b.irq(_mirq)
+    u = bluetooth.UUID("03B80E5A-EDE8-4B33-A751-6CE34EC4C700")
+    ch = (bluetooth.UUID("7772E5DB-3868-4112-A1A9-F2669D106BF3"), bluetooth.FLAG_READ | bluetooth.FLAG_WRITE_NO_RESPONSE | bluetooth.FLAG_NOTIFY)
+    ((_mh,),) = b.gatts_register_services(((u, (ch,)),))
+    nb = name.encode()
+    _madp = bytes([2, 1, 6, len(nb) + 1, 9]) + nb
+    _mrsp = bytes([17, 7]) + bytes(reversed(binascii.unhexlify("03B80E5AEDE84B33A7516CE34EC4C700")))
+    _ble = b; _madv()
+    print('{"midi":{"on":1,"name":"%s","conn":0}}' % name)
+def mid_send(on, note, vel):
+    if not _ble or not _mc: return
+    t = time.ticks_ms() & 0x1FFF
+    p = bytes([0x80 | (t >> 7), 0x80 | (t & 0x7F), 0x90 if on else 0x80, note & 127, (vel & 127) if on else 0])
+    for c in list(_mc):
+        try: _ble.gatts_notify(c, _mh, p)
+        except Exception as e: print("#midi send:", e)
+def set_an(n):
+    global adc, adc_pin
+    if adc_pin and adc_pin != 10 and adc_pin in FREE and adc_pin not in pw: Pin(adc_pin, Pin.IN)
+    adc_pin = n
+    adc = badc if n == 10 else ADC(Pin(n), atten=ADC.ATTN_11DB)
+def set_pwm(n, f, d):
+    if n not in FREE: return
+    if n in pw: pw.pop(n).deinit(); Pin(n, Pin.IN)
+    if f > 0: pw[n] = PWM(Pin(n), freq=f, duty_u16=d * 65535 // 100)
+def cmd(l):
+    global period, blink
+    w = l.split()
+    if not w: return
+    try:
+        c = w[0]
+        if c == "rate": period = max(10, 1000 // int(w[1]))
+        elif c == "led": blink = 1 if w[1] == "2" else 0; led.value(0 if w[1] == "1" else 1)
+        elif c == "an": set_an(int(w[1]))
+        elif c == "pwm": set_pwm(int(w[1]), int(w[2]), int(w[3]))
+        elif c == "midion": mid_start(" ".join(w[1:]) or "MIDI")
+        elif c == "midi": mid_send(w[1] == "1", int(w[2]), int(w[3]))
+        elif c == "wstat": wstat()
+        elif c == "wscan": wscan()
+        elif c == "wconn": wconn(binascii.unhexlify(w[1]).decode(), "" if w[2] == "-" else binascii.unhexlify(w[2]).decode())
+        elif c == "wping": wping()
+        elif c == "mode":
+            n = int(w[1]); x = w[2]
+            if n in FREE:
+                if n in pw: pw.pop(n).deinit()
+                if x == "i": Pin(n, Pin.IN)
+                elif x == "u": Pin(n, Pin.IN, Pin.PULL_UP)
+                elif x == "d": Pin(n, Pin.IN, Pin.PULL_DOWN)
+                elif x == "h": Pin(n, Pin.OUT, value=1)
+                elif x == "l": Pin(n, Pin.OUT, value=0)
+    except Exception as e:
+        print("#cmd error:", l.strip(), e)
+def mask():
+    m = 0
+    for n, p in P:
+        if p.value(): m |= 1 << n
+    return m
+def avg_mv(a):
+    t = 0
+    for _ in range(8): t += a.read_uv()
+    return t // 8000
+period = 40
+print('{"hello":1,"fw":"%s"}' % sys.version.split(";")[-1].strip())
+set_an(1)
+prev = mask(); edges = 0; last = time.ticks_ms(); bt = last
+bn = 0; bv = 0
+while True:
+    m = mask(); edges |= m ^ prev; prev = m
+    if poll.poll(0): cmd(sys.stdin.readline())
+    now = time.ticks_ms()
+    if blink and time.ticks_diff(now, bt) >= 250: bt = now; led.value(not led.value())
+    if time.ticks_diff(now, last) >= period:
+        last = now
+        try: an = avg_mv(adc)
+        except Exception: an = -1
+        if bn % 10 == 0:
+            try: bv = avg_mv(badc)
+            except Exception: bv = 0
+        bn += 1
+        print('{"t":%d,"p":%d,"e":%d,"c":%.1f,"a":%d,"b":%d}' % (now, m, edges, esp32.mcu_temperature(), an, bv))
+        edges = 0
+    time.sleep_us(300)
+</script>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const bit = (v, n) => Math.floor(v / Math.pow(2, n)) % 2;   // 49-bit safe
+
+// ---------- pin metadata (from Seeed's XIAO ESP32-S3 Plus pin map) ----------
+const GROUPS = {
+  io:   ['Front pads D0–D10', '--io'],
+  back: ['Back pads D11–D19', '--sensor'],
+  ui:   ['BOOT button / user LED', '--ui'],
+};
+const PIN_INFO = [
+  [0, 'BOOT button (low = pressed)', 'ui'], [21, 'User LED (low = on)', 'ui'],
+  [1, 'D0 · A0', 'io'], [2, 'D1 · A1', 'io'], [3, 'D2 · A2', 'io'], [4, 'D3 · A3', 'io'], [5, 'D4 · A4 · SDA', 'io'], [6, 'D5 · A5 · SCL', 'io'],
+  [43, 'D6 · UART TX', 'io'], [44, 'D7 · UART RX', 'io'], [7, 'D8 · A8 · SCK', 'io'], [8, 'D9 · A9 · MISO', 'io'], [9, 'D10 · A10 · MOSI', 'io'],
+  [38, 'D11', 'back'], [39, 'D12', 'back'], [40, 'D13', 'back'], [41, 'D14', 'back'], [42, 'D15', 'back'],
+  [13, 'D17 · SPI1 SCK', 'back'], [12, 'D18 · SPI1 MISO', 'back'], [11, 'D19 · SPI1 MOSI', 'back'],
+].map(([n, fn, grp]) => ({ n, fn, grp }));
+const IMG_W = 2400, IMG_H = 1249;
+const HOTSPOTS = [];
+const FREE = [1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 13, 38, 39, 40, 41, 42, 43, 44];
+const cssVar = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+
+// ---------- data store ----------
+const MAXAGE = 125;            // seconds kept in memory
+let samples = [];              // {t (s), a[3], g[3], v (mV), p, e, c, i}
+let tNow = 0, paused = false, windowSec = 10;
+let pinEdges = {};             // total edge counts since connect
+let flashQueue = new Set();
+let selPin = 0;
+let hello = null;
+
+function addSample(o) {
+  const s = { t: o.t / 1000, p: o.p, e: o.e, c: o.c, an: o.a < 0 ? null : o.a / 1000, bv: o.b * 2 / 1000, b: o.b };
+  if (samples.length && s.t < samples[samples.length - 1].t) samples = [];
+  samples.push(s); tNow = s.t;
+  while (samples.length && samples[0].t < s.t - MAXAGE) samples.shift();
+  for (const { n } of PIN_INFO) if (bit(o.e, n)) { pinEdges[n] = (pinEdges[n] || 0) + 1; flashQueue.add(n); }
+  rateCount++;
+}
+
+// ---------- charts ----------
+function niceStep(raw) { const p = Math.pow(10, Math.floor(Math.log10(raw))), f = raw / p; return (f < 1.5 ? 1 : f < 3 ? 2 : f < 7 ? 5 : 10) * p; }
+
+class Chart {
+  constructor(host, opts) {
+    this.host = host; this.o = opts;
+    this.cv = document.createElement('canvas'); host.appendChild(this.cv);
+    this.ro = new ResizeObserver(() => this.resize()); this.ro.observe(host); this.resize();
+  }
+  resize() {
+    const dpr = window.devicePixelRatio || 1, w = this.host.clientWidth, h = this.host.clientHeight;
+    this.cv.width = Math.round(w * dpr); this.cv.height = Math.round(h * dpr); this.dpr = dpr; this.w = w; this.h = h;
+  }
+  draw(data, win) {
+    const o = this.o, ctx = this.cv.getContext('2d'), dpr = this.dpr, W = this.w, H = this.h;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H);
+    const L = 44, R = 8, T = 6, B = 18, pw = W - L - R, ph = H - T - B;
+    const t1 = tNow, t0 = t1 - win;
+    let i0 = data.length; while (i0 > 0 && data[i0 - 1].t >= t0) i0--; i0 = Math.max(0, i0 - 1);
+    const view = data.slice(i0);
+    // y range
+    let lo, hi;
+    if (o.y) { [lo, hi] = o.y; }
+    else {
+      lo = Infinity; hi = -Infinity;
+      for (const s of view) for (const se of o.series) { const v = se.get(s); if (v != null && isFinite(v)) { lo = Math.min(lo, v); hi = Math.max(hi, v); } }
+      if (!isFinite(lo)) { lo = -1; hi = 1; }
+      const span = Math.max(hi - lo, o.minSpan || 0.2), mid = (hi + lo) / 2;
+      lo = mid - span * 0.6; hi = mid + span * 0.6;
+      if (o.include0) { lo = Math.min(lo, 0); hi = Math.max(hi, 0); }
+    }
+    const X = t => L + (t - t0) / win * pw, Y = v => T + (1 - (v - lo) / (hi - lo)) * ph;
+    // grid
+    ctx.font = '10.5px ui-monospace, Menlo, monospace'; ctx.textBaseline = 'middle';
+    ctx.strokeStyle = '#e0d3b6'; ctx.fillStyle = '#7b6f58'; ctx.lineWidth = 1;
+    if (o.digital) {
+      for (const [v, lb] of [[0, 'LOW'], [1, 'HIGH']]) { ctx.beginPath(); ctx.moveTo(L, Y(v) + .5); ctx.lineTo(W - R, Y(v) + .5); ctx.stroke(); ctx.textAlign = 'right'; ctx.fillText(lb, L - 6, Y(v)); }
+    } else {
+      const step = niceStep((hi - lo) / 4), dec = Math.max(0, -Math.floor(Math.log10(step)));
+      ctx.textAlign = 'right';
+      for (let v = Math.ceil(lo / step) * step; v <= hi; v += step) {
+        const y = Math.round(Y(v)) + .5; ctx.beginPath(); ctx.moveTo(L, y); ctx.lineTo(W - R, y); ctx.stroke();
+        ctx.fillText(v.toFixed(dec), L - 6, y);
+      }
+      if (lo < 0 && hi > 0) { ctx.strokeStyle = '#b9ad92'; ctx.beginPath(); ctx.moveTo(L, Math.round(Y(0)) + .5); ctx.lineTo(W - R, Math.round(Y(0)) + .5); ctx.stroke(); }
+    }
+    ctx.textAlign = 'center'; ctx.fillStyle = '#7b6f58';
+    const ts = niceStep(win / 5);
+    for (let k = Math.ceil((t0 - t1) / ts) * ts; k <= 0.0001; k += ts) {
+      const x = X(t1 + k); ctx.strokeStyle = '#e7dcc4'; ctx.beginPath(); ctx.moveTo(Math.round(x) + .5, T); ctx.lineTo(Math.round(x) + .5, T + ph); ctx.stroke();
+      ctx.fillText((k === 0 ? 'now' : k.toFixed(ts < 1 ? 1 : 0) + 's'), x, H - 7);
+    }
+    if (view.length < 2) return;
+    ctx.save(); ctx.beginPath(); ctx.rect(L, T, pw, ph); ctx.clip();
+    for (const se of o.series) {
+      ctx.strokeStyle = se.color; ctx.lineWidth = 1.6; ctx.lineJoin = 'round'; ctx.beginPath();
+      let started = false, prevV = null, prevT = 0;
+      for (const s of view) {
+        const v = se.get(s); if (v == null || !isFinite(v)) continue;
+        const x = X(s.t), y = Y(v);
+        if (!started) { ctx.moveTo(x, y); started = true; }
+        else if (o.digital) { ctx.lineTo(x, Y(prevV)); ctx.lineTo(x, y); }
+        else ctx.lineTo(x, y);
+        prevV = v; prevT = s.t;
+      }
+      if (o.digital && started) ctx.lineTo(X(t1), Y(prevV));
+      ctx.stroke();
+      if (o.digital && o.fill) {
+        ctx.lineTo(X(t1), Y(0)); ctx.lineTo(X(view[0].t), Y(0)); ctx.closePath(); ctx.globalAlpha = .13; ctx.fillStyle = se.color; ctx.fill(); ctx.globalAlpha = 1;
+      }
+    }
+    if (o.marks) { ctx.fillStyle = '#d97706'; for (const s of view) { const m = o.marks(s); if (m) ctx.fillRect(X(s.t) - 1, T, 2, 7); } }
+    ctx.restore();
+  }
+}
+
+const chAn = new Chart($('ch-an'), { series: [{ name: 'V', color: cssVar('--x'), get: s => s.an }], y: [0, 3.4] });
+const chBat = new Chart($('ch-bat'), { series: [{ name: 'V', color: cssVar('--hi'), get: s => s.bv }], minSpan: 0.2 });
+let chPin = null;
+
+// ---------- pins UI ----------
+const pinEls = {};
+(function buildPins() {
+  const host = $('pins');
+  for (const info of PIN_INFO) {
+    const b = document.createElement('button'); b.className = 'pin'; b.style.setProperty('--c', cssVar(GROUPS[info.grp][1]));
+    b.innerHTML = `<div class="n"><span>G${info.n}</span><span class="s">–</span></div><div class="f" title="${info.fn}">${info.fn}</div>`;
+    b.onclick = () => { selPin = info.n; buildSelPin(); };
+    host.appendChild(b); pinEls[info.n] = b;
+  }
+  for (const [k, [label, v]] of Object.entries(GROUPS)) $('pinlegend').insertAdjacentHTML('beforeend', `<span><b style="background:var(${v})"></b>${label}</span>`);
+  for (const [n, fn] of [[19, 'USB D−'], [20, 'USB D+']]) {   // shown but not readable
+    const b = document.createElement('div'); b.className = 'pin na'; b.style.setProperty('--c', cssVar('--na'));
+    b.innerHTML = `<div class="n"><span>G${n}</span><span class="s">USB</span></div><div class="f">${fn}</div>`; host.appendChild(b);
+  }
+})();
+
+function buildSelPin() {
+  const info = PIN_INFO.find(p => p.n === selPin);
+  document.querySelectorAll('.pin').forEach(e => e.classList.remove('sel')); pinEls[selPin].classList.add('sel');
+  $('selname').textContent = `G${info.n} · ${info.fn}`;
+  $('ch-pin').innerHTML = '';
+  const analog = false;
+  chPin = new Chart($('ch-pin'), analog
+    ? { series: [{ name: 'V', color: cssVar('--hi'), get: s => s.v / 1000 }], minSpan: 0.1 }
+    : { series: [{ name: 'state', color: cssVar(GROUPS[info.grp][1]), get: s => bit(s.p, selPin) }], y: [-0.15, 1.2], digital: true, fill: true, marks: s => bit(s.e, selPin) });
+  const m = $('modes'); m.innerHTML = '';
+  if (FREE.includes(selPin)) {
+    for (const [k, lb] of [['i', 'Input'], ['u', 'Pull-up'], ['d', 'Pull-down'], ['h', 'Drive HIGH'], ['l', 'Drive LOW']]) {
+      const b = document.createElement('button'); b.textContent = lb; b.onclick = () => { send(`mode ${selPin} ${k}\n`); m.querySelectorAll('button').forEach(x => x.classList.remove('active')); b.classList.add('active'); }; m.appendChild(b);
+    }
+  }
+}
+buildSelPin();
+
+// ---------- board picture with live pin hotspots ----------
+const hsEls = {};
+(function buildBoard() {
+  const wrap = $('boardwrap');
+  for (const [pin, x, y, w, h] of HOTSPOTS) {
+    const b = document.createElement('button'); b.className = 'hs'; b.dataset.pin = pin;
+    b.style.cssText = `left:${x / IMG_W * 100}%;top:${y / IMG_H * 100}%;width:${w / IMG_W * 100}%;height:${h / IMG_H * 100}%`;
+    const info = PIN_INFO.find(p => p.n === pin); b.title = `G${pin} · ${info ? info.fn : ''}`;
+    b.innerHTML = '<span class="chip">LOW</span>'; if (w < 60) b.classList.add('nochip');
+    b.onclick = () => { selPin = pin; buildSelPin(); };
+    wrap.appendChild(b); (hsEls[pin] = hsEls[pin] || []).push(b);
+  }
+})();
+function updateHotspots(last) {
+  for (const [pin, els] of Object.entries(hsEls)) {
+    const hi = bit(last.p, +pin) === 1;
+    for (const el of els) {
+      el.classList.toggle('hi', hi); el.firstChild.textContent = hi ? 'HIGH' : 'LOW'; el.classList.toggle('sel', +pin === selPin);
+      if (flashQueue.has(+pin)) { el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash'); }
+    }
+  }
+}
+
+// ---------- rendering ----------
+let rateCount = 0, lastRateT = performance.now();
+const f = (v, d = 2) => (v >= 0 ? '+' : '−') + Math.abs(v).toFixed(d);
+function render() {
+  requestAnimationFrame(render);
+  const last = samples[samples.length - 1];
+  const now = performance.now();
+  if (now - lastRateT > 1000) { $('hz').textContent = connected ? (rateCount * 1000 / (now - lastRateT)).toFixed(1) : '–'; rateCount = 0; lastRateT = now; }
+  if (!last || paused) return;
+  chAn.draw(samples, windowSec); chBat.draw(samples, windowSec);
+  chPin.draw(samples, windowSec);
+  $('keyA').classList.toggle('on', !bit(last.p, 0));
+  $('t-chip').textContent = last.c > -1 ? last.c.toFixed(1) : '–'; $('t-bat').textContent = last.b ? last.bv.toFixed(2) : '–';
+  $('bat-v').textContent = last.b ? last.bv.toFixed(2) : '–'; $('an-v').textContent = last.an == null ? '–' : last.an.toFixed(3);
+  // pins
+  for (const { n } of PIN_INFO) {
+    const el = pinEls[n], hi = bit(last.p, n) === 1;
+    el.classList.toggle('hi', hi); el.querySelector('.s').textContent = hi ? 'HIGH' : 'LOW';
+    if (flashQueue.has(n)) { el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash'); }
+  }
+  updateHotspots(last);
+  flashQueue.clear();
+  // selected pin stats
+  const t0 = tNow - windowSec; let edges = 0, hiT = 0, tot = 0, pv = null, pt = 0;
+  for (const s of samples) {
+    if (s.t < t0) continue;
+    const b = bit(s.p, selPin);
+    if (pv !== null) { tot += s.t - pt; if (pv) hiT += s.t - pt; if (b !== pv) edges++; }
+    pv = b; pt = s.t; if (bit(s.e, selPin)) edges += 0;
+  }
+  const lastB = bit(last.p, selPin);
+  $('sel-state').textContent = lastB ? 'HIGH' : 'LOW';
+  $('sel-edges').textContent = edges + (samples.some(s => s.t >= t0 && bit(s.e, selPin)) ? '+' : '');
+  $('sel-duty').textContent = (tot ? Math.round(hiT / tot * 100) + '%' : '–');
+}
+requestAnimationFrame(render);
+
+// ---------- serial ----------
+let streaming = false;
+let port = null, writer = null, reader = null, connected = false, rxTail = '', lineBuf = '';
+const dec = new TextDecoder();
+function setStatus(txt, state) { $('status').textContent = txt; $('dot').className = 'dot ' + (state || ''); }
+function log(msg, err) {
+  const c = $('console'), d = document.createElement('div'); if (err) d.className = 'err'; d.textContent = msg; c.appendChild(d);
+  while (c.childNodes.length > 200) c.removeChild(c.firstChild); c.scrollTop = c.scrollHeight;
+}
+async function send(str) { if (writer) await writer.write(new TextEncoder().encode(str)); }
+async function waitFor(pat, ms) { const t = performance.now(); while (performance.now() - t < ms) { if (rxTail.includes(pat)) return true; await sleep(30); } return false; }
+
+function handleLine(line) {
+  line = line.replace(/[\x04\r]/g, '').trim().replace(/^[>\sOK]+(?=\{)/, ''); if (!line) return;   // raw-REPL 'OK' glues onto the first line
+  if (line[0] === '{') {
+    try {
+      const o = JSON.parse(line);
+      if (o.hello) { hello = o; midiReset(); wifiOnHello(); $('devinfo').textContent = `MicroPython ${o.fw} · 16 MB flash, 8 MB PSRAM`; setStatus('Streaming', 'on'); $('stop').disabled = false; send('an ' + $('an-pin').value + '\n'); }
+      else if (o.wifi) wifiMsg(o.wifi);
+      else if (o.midi) midiMsg(o.midi);
+      else { if (!streaming) { streaming = true; setStatus('Streaming', 'on'); $('stop').disabled = false; } addSample(o); }
+      return;
+    } catch (e) { /* fall through, partial line */ }
+  }
+  log(line, /Traceback|Error|error/.test(line));
+}
+async function readLoop() {
+  try {
+    if (port && port.readable) {          // single pass: re-acquiring a reader on a closed stream spins the page forever
+      reader = port.readable.getReader();
+      try {
+        for (;;) {
+          const { value, done } = await reader.read(); if (done) break;
+          const txt = dec.decode(value, { stream: true });
+          rxTail = (rxTail + txt).slice(-1500);
+          lineBuf += txt; let i;
+          while ((i = lineBuf.indexOf('\n')) >= 0) { handleLine(lineBuf.slice(0, i)); lineBuf = lineBuf.slice(i + 1); }
+          if (lineBuf.length > 4000) lineBuf = '';
+        }
+      } finally { reader.releaseLock(); }
+    }
+  } catch (e) { log('Serial read ended: ' + e.message, true); }
+  if (connected) await teardown('Disconnected');
+}
+const withTimeout = (p, ms) => Promise.race([p, new Promise(r => setTimeout(r, ms))]);
+async function teardown(msg) {
+  connected = false; $('connect').textContent = 'Connect'; $('stop').disabled = true; setStatus(msg || 'Disconnected');
+  const r = reader, w = writer, p = port; reader = null; writer = null; port = null;      // UI is already reset, now release the hardware
+  try { if (r) r.releaseLock(); } catch (e) {}
+  try { if (w) w.releaseLock(); } catch (e) {}
+  try { if (p) await withTimeout(p.close(), 2000); } catch (e) { log('port close: ' + e.message); }
+}
+
+async function upload() {
+  const code = $('firmware').textContent.split('\n').filter(l => l.trim() && !l.trim().startsWith('#')).join('\n') + '\n';
+  // A running main.py (or a long blocking call such as a Wi-Fi scan) can delay Ctrl-C, so retry a few times.
+  let ok = false;
+  for (let attempt = 1; attempt <= 10 && !ok; attempt++) {
+    setStatus(`Stopping the running program… (try ${attempt}/10)`, 'busy');
+    rxTail = ''; await send('\x03'); await sleep(150); await send('\x03');
+    await waitFor('>>>', 2000);
+    rxTail = ''; await send('\x01');
+    ok = await waitFor('raw REPL', 1500);
+    if (!ok) log(`try ${attempt}: no raw-REPL prompt, board said: ${JSON.stringify(rxTail.slice(-150))}`, true);
+  }
+  if (!ok) throw new Error('Could not reach the board REPL. If it is running a demo, hold its button for ~1 s or press reset, then Connect again. Close any other program using the port (mpremote, VS Code REPL).');
+  setStatus('Uploading streamer…', 'busy');
+  const bytes = new TextEncoder().encode(code);
+  for (let i = 0; i < bytes.length; i += 128) { await writer.write(bytes.slice(i, i + 128)); await sleep(12); }
+  rxTail = ''; await send('\x04');
+  if (!await waitFor('OK', 3000)) throw new Error('Board did not accept the program. It said: ' + JSON.stringify(rxTail.slice(-150)));
+  setStatus('Starting…', 'busy');
+}
+
+async function connect() {
+  if (connected) { await disconnect(); return; }
+  if (!navigator.serial) { $('unsupported').style.display = 'block'; return; }
+  try {
+    const known = (await navigator.serial.getPorts()).filter(p => (p.getInfo().usbVendorId === 0x303a));
+    port = known.length ? known[0] : await navigator.serial.requestPort({ filters: [{ usbVendorId: 0x303a }] });
+    await port.open({ baudRate: 115200 });
+  } catch (e) { setStatus('Not connected'); log('Connect failed: ' + e.message, true); port = null; return; }
+  connected = true; streaming = false; $('connect').textContent = 'Disconnect'; samples = []; pinEdges = {}; hello = null; lineBuf = '';
+  writer = port.writable.getWriter(); readLoop();
+  // MicroPython's USB serial only transmits while DTR is asserted
+  try { await port.setSignals({ dataTerminalReady: true, requestToSend: false }); } catch (e) { log('setSignals: ' + e.message); }
+  log('Port open, talking to the board…');
+  try {
+    await upload();
+    if (!await waitFor('"hello"', 8000)) throw new Error('Streamer did not start (see device log).');
+    await send(`rate ${$('rate').value}\n`);
+  } catch (e) { log(e.message, true); setStatus('Error', 'busy'); }
+}
+let closing = false;
+async function disconnect() {
+  if (closing) return; closing = true;
+  $('connect').disabled = true; setStatus('Disconnecting…', 'busy');
+    try { await withTimeout(send('\x03'), 500); await sleep(100); } catch (e) {}      // stop the streamer
+  connected = false;
+  try { if (reader) await withTimeout(reader.cancel(), 1000); } catch (e) {}       // can hang in Chrome, so never wait long
+  await teardown('Disconnected');
+  closing = false; $('connect').disabled = false;
+}
+navigator.serial && navigator.serial.addEventListener('disconnect', () => { if (connected) { connected = false; teardown('Board unplugged'); } });
+if (!navigator.serial) $('unsupported').style.display = 'block';
+
+const hex = c => [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16));
+const DEMO = /[?&]demo/.test(location.search);
+
+const DEMO_BITS = (s, b) => { b[0] = (s % 4 > 0.5) ? 1 : 0; b[21] = (s % 2 < 1) ? 1 : 0; b[1] = Math.floor(s * 20) % 2; b[2] = Math.floor(s * 5) % 2; b[38] = Math.floor(s) % 2; };
+const DEMO_SAMPLE = (s, ms, p, e) => ({ t: ms, p, e, c: 38 + Math.sin(s / 9), a: Math.round(1650 + 1400 * Math.sin(1.1 * s)), b: Math.round(1950 + 20 * Math.sin(s / 5)) });
+
+// ---------- demo mode (?demo): synthetic data, no board needed ----------
+if (DEMO) {
+  $('demo-banner').style.display = 'block'; setStatus('Demo data', 'busy'); $('devinfo').textContent = 'synthetic stream';
+  const t0 = performance.now(); let prevBits = {};
+  setInterval(() => {
+    if (connected) return;
+    const ms = performance.now() - t0, s = ms / 1000, bits = {};
+    DEMO_BITS(s, bits);
+    let p = 0, e = 0; for (const n in bits) { if (bits[n]) p += Math.pow(2, +n); if (prevBits[n] !== undefined && prevBits[n] !== bits[n]) e += Math.pow(2, +n); }
+    prevBits = bits;
+    addSample(DEMO_SAMPLE(s, ms, p, e));
+  }, 40);
+}
+
+// ---------- controls ----------
+$('connect').onclick = connect;
+$('stop').onclick = async () => { await send('\x03'); $('stop').disabled = true; setStatus('Stopped (board at REPL)'); };
+$('win').onchange = e => windowSec = +e.target.value;
+$('rate').onchange = e => connected && send(`rate ${e.target.value}\n`);
+$('pause').onclick = () => { paused = !paused; $('pause').textContent = paused ? 'Resume' : 'Pause'; };
+$('csv').onclick = () => {
+  const rows = ['t_s,pin_mask,edge_mask,chip_C,analog_V,batt_V'];
+  for (const s of samples) rows.push([s.t.toFixed(3), s.p, s.e, s.c, s.an, s.bv].join(','));
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([rows.join('\n')], { type: 'text/csv' }));
+  a.download = 'xiao_s3_plus_' + new Date().toISOString().replace(/[:.]/g, '-') + '.csv'; a.click();
+};
+
+// ---------- Wi-Fi card ----------
+const wf = { nets: [], busy: false };
+const hexOf = s => Array.from(new TextEncoder().encode(s)).map(b => b.toString(16).padStart(2, '0')).join('');
+function wfState(t) { $('wf-state').textContent = t; }
+function wfBusy(b) { wf.busy = b; $('wf-refresh').disabled = b; $('wf-connect').disabled = b; }
+function wifiOnHello() { wf.nets = []; wfBusy(false); wfState('scanning…'); $('wf-ip').textContent = '–'; $('wf-ping').disabled = true; $('wf-pingres').textContent = '–'; send('wstat\nwscan\n'); wfBusy(true); }
+function wifiMsg(o) {
+  if (o.nets) {
+    wf.nets = o.nets; const sel = $('wf-ssid'), keep = sel.value; sel.innerHTML = '';
+    if (!o.nets.length) sel.innerHTML = '<option value="">(no networks found)</option>';
+    for (const [n, rssi, auth] of o.nets) { const op = document.createElement('option'); op.value = n; op.textContent = `${n}  ·  ${rssi} dBm${auth ? '' : '  ·  open'}`; sel.appendChild(op); }
+    if (keep && o.nets.some(x => x[0] === keep)) sel.value = keep;
+    wfBusy(false); if ($('wf-state').textContent === 'scanning…') wfState('not connected'); return;
+  }
+  if (o.err) { wfBusy(false); if (/ping/.test(o.err) || /not connected/.test(o.err)) $('wf-pingres').textContent = o.err; else wfState(o.err); log('Wi-Fi: ' + o.err, true); return; }
+  if (o.ping) { $('wf-pingres').textContent = `${o.ping[0]} · DNS ${o.ping[1]} ms · TCP ${o.ping[2]} ms`; $('wf-ping').disabled = false; return; }
+  if ('ip' in o) {
+    wfBusy(false);
+    if (o.ip) { $('wf-ip').textContent = o.ip; wfState('connected to ' + (o.ssid || '?')); $('wf-ping').disabled = false; }
+    else { $('wf-ip').textContent = '–'; wfState('not connected'); $('wf-ping').disabled = true; }
+  }
+}
+$('wf-refresh').onclick = () => { if (!connected) return log('Connect to the board first.', true); wfBusy(true); wfState('scanning…'); send('wscan\n'); };
+$('wf-connect').onclick = () => {
+  if (!connected) return log('Connect to the board first.', true);
+  const ssid = $('wf-ssid').value; if (!ssid) return wfState('pick a network first');
+  const net = wf.nets.find(x => x[0] === ssid);
+  $('wf-dlg-ssid').textContent = ssid; $('wf-pw').value = ''; $('wf-pw').type = 'password'; $('wf-show').checked = false;
+  if (net && !net[2]) { wfJoin(ssid, ''); return; }       // open network: no password needed
+  $('wf-dlg').showModal(); $('wf-pw').focus();
+};
+$('wf-show').onchange = e => $('wf-pw').type = e.target.checked ? 'text' : 'password';
+$('wf-cancel').onclick = () => $('wf-dlg').close('cancel');
+$('wf-dlg').addEventListener('close', () => { if ($('wf-dlg').returnValue === 'ok') wfJoin($('wf-ssid').value, $('wf-pw').value); $('wf-pw').value = ''; });
+function wfJoin(ssid, pw) {
+  wfBusy(true); wfState('joining ' + ssid + '…'); $('wf-ip').textContent = '–'; $('wf-ping').disabled = true; $('wf-pingres').textContent = '–';
+  send('wconn ' + hexOf(ssid) + ' ' + (pw ? hexOf(pw) : '-') + '\n');
+}
+$('wf-ping').onclick = () => { if (!connected) return; $('wf-ping').disabled = true; $('wf-pingres').textContent = 'pinging…'; send('wping\n'); };
+
+// ---------- analog, LED and PWM controls ----------
+const AN_PINS = [[1, 'GPIO1 · A0'], [2, 'GPIO2 · A1'], [3, 'GPIO3 · A2'], [4, 'GPIO4 · A3'], [5, 'GPIO5 · A4'], [6, 'GPIO6 · A5'], [7, 'GPIO7 · A8'], [8, 'GPIO8 · A9'], [9, 'GPIO9 · A10'], [10, 'GPIO10 · battery divider']];
+for (const [n, lb] of AN_PINS) $('an-pin').insertAdjacentHTML('beforeend', `<option value="${n}">${lb}</option>`);
+$('an-pin').onchange = e => connected && send('an ' + e.target.value + '\n');
+for (const n of FREE) $('pwm-pin').insertAdjacentHTML('beforeend', `<option value="${n}">G${n} · ${PIN_INFO.find(p => p.n === n).fn}</option>`);
+$('pwm-d').oninput = e => $('pwm-dv').textContent = e.target.value + '%';
+$('pwm-go').onclick = () => connected && send(`pwm ${$('pwm-pin').value} ${Math.max(1, Math.min(1000000, +$('pwm-f').value || 1000))} ${$('pwm-d').value}\n`);
+$('pwm-stop').onclick = () => connected && send(`pwm ${$('pwm-pin').value} 0 0\n`);
+$('led-on').onclick = () => connected && send('led 1\n'); $('led-off').onclick = () => connected && send('led 0\n'); $('led-blink').onclick = () => connected && send('led 2\n');
+
+// ---------- BLE-MIDI keyboard ----------
+const MIDI_NAME = 'XiaoS3Plus MIDI';
+const mk = { oct: 0, down: new Map() };
+(function buildKeys() {
+  const kb = $('kbd'), nW = 15, w = 100 / nW; let wi = 0;
+  const els = [];
+  for (let n = 0; n < 25; n++) {
+    const pc = n % 12, black = [1, 3, 6, 8, 10].includes(pc), el = document.createElement('div');
+    el.className = 'key ' + (black ? 'blk' : 'wht'); el.dataset.n = n;
+    if (!black) { el.style.left = wi * w + '%'; el.style.width = w + '%'; if (pc === 0) el.textContent = 'C' + (4 + Math.floor(n / 12)); wi++; }
+    else { el.style.left = (wi * w - w * 0.3) + '%'; el.style.width = (w * 0.6) + '%'; }
+    els.push(el);
+  }
+  els.sort((a, b) => a.classList.contains('blk') - b.classList.contains('blk')).forEach(e => kb.appendChild(e));
+})();
+function midiNote(n) { return Math.max(0, Math.min(127, 60 + 12 * mk.oct + n)); }
+function keyOn(el) {
+  const n = +el.dataset.n; if (mk.down.has(n)) return;
+  const note = midiNote(n); mk.down.set(n, note); el.classList.add('on');
+  if (connected) send(`midi 1 ${note} ${$('midi-vel').value}\n`); else $('midi-state').textContent = 'connect to the board first';
+}
+function keyOff(el) {
+  const n = +el.dataset.n; if (!mk.down.has(n)) return;
+  const note = mk.down.get(n); mk.down.delete(n); el.classList.remove('on');
+  if (connected) send(`midi 0 ${note} 0\n`);
+}
+$('kbd').querySelectorAll('.key').forEach(el => {
+  el.addEventListener('mousedown', e => { e.preventDefault(); keyOn(el); });
+  el.addEventListener('mouseup', () => keyOff(el));
+  el.addEventListener('mouseleave', () => keyOff(el));
+  el.addEventListener('mouseenter', e => { if (e.buttons & 1) keyOn(el); });
+  el.addEventListener('touchstart', e => { e.preventDefault(); keyOn(el); }, { passive: false });
+  el.addEventListener('touchend', e => { e.preventDefault(); keyOff(el); }, { passive: false });
+  el.addEventListener('touchcancel', () => keyOff(el));
+});
+window.addEventListener('blur', () => $('kbd').querySelectorAll('.key.on').forEach(keyOff));
+function midiOct(d) { mk.oct = Math.max(-4, Math.min(4, mk.oct + d)); $('midi-oct').textContent = 'C' + (4 + mk.oct); $('kbd').querySelectorAll('.key.wht').forEach(el => { if (+el.dataset.n % 12 === 0) el.textContent = 'C' + (4 + mk.oct + Math.floor(+el.dataset.n / 12)); }); }
+$('midi-up').onclick = () => midiOct(1); $('midi-dn').onclick = () => midiOct(-1);
+$('midi-en').onclick = () => { if (!connected) { $('midi-state').textContent = 'connect to the board first'; return; } $('midi-state').textContent = 'starting Bluetooth…'; send('midion ' + MIDI_NAME + '\n'); };
+function midiReset() { $('midi-state').textContent = 'off'; }
+function midiMsg(o) {
+  if (o.on) $('midi-state').textContent = `advertising as “${o.name}”, waiting for a connection`;
+  else if ('conn' in o) $('midi-state').textContent = o.conn ? `connected (${o.conn})` : `advertising as “${MIDI_NAME}”, waiting for a connection`;
+}
+</script>
+</body>
+</html>
