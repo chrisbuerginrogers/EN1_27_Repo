@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>XIAO ESP32-S3 Plus Live Dashboard</title>
+<title>XIAO 1.14 Display Live Dashboard</title>
 <style>
   :root {
     --bg: #ece2cc; --panel: #f6efdf; --panel2: #e9dec6; --line: #d2c3a2; --text: #2b2619; --muted: #7b6f58;
@@ -116,10 +116,6 @@
   .batico::after { content: ""; position: absolute; right: -5px; top: 3px; width: 3px; height: 6px; background: var(--text); border-radius: 0 2px 2px 0; }
   .batico i { display: block; height: 100%; width: 0; background: var(--hi); border-radius: 2px; transition: width .3s, background .3s; }
   .batpill small { color: var(--muted); font-weight: 500; }
-  .ledgrid { display: grid; grid-template-columns: repeat(5, 44px); gap: 6px; background: #1d1a14; padding: 10px; border-radius: 10px; width: max-content; user-select: none; touch-action: none; }
-  .ledgrid i { width: 44px; height: 44px; border-radius: 6px; background: #000; border: 1px solid #3a3426; cursor: pointer; display: block; }
-  .ledrow { display: flex; gap: 16px; flex-wrap: wrap; align-items: flex-start; }
-  .ledrow .ctl { margin-top: 0; max-width: 280px; }
   .ttl { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
   .ttl .hint { font-size: 11px; line-height: 1.2; }
   a.pianolink { font-size: 22px; font-weight: 700; color: var(--accent); text-decoration: none; line-height: 1.1; }
@@ -135,7 +131,7 @@
 <div id="unsupported">This page needs the Web Serial API: open it in <b>Chrome</b> or <b>Edge</b> on desktop (from a <code>file://</code> path or <code>http://localhost</code>).</div>
 <div class="demo-banner" id="demo-banner">DEMO MODE: synthetic data, no board connected</div>
 <header>
-  <div class="ttl"><h1>XIAO ESP32-S3 Plus · Live Dashboard</h1><div class="hint" id="devinfo"></div></div>
+  <div class="ttl"><h1>XIAO ESP32-S3 Plus + 1.14&Prime; Display · Live Dashboard</h1><div class="hint" id="devinfo"></div></div>
   <span><span class="dot" id="dot"></span><span id="status">Disconnected</span></span>
   <span class="spacer"></span>
   <label class="hint">Window
@@ -175,11 +171,11 @@
       </form>
     </dialog>
     <section class="card">
-      <h2>Status &amp; device log</h2>
+      <h2>Status &amp; device log <span class="r"><span class="batpill" id="batpill" title="Battery level"><span class="batico"><i id="batfill"></i></span><span id="batpct">–</span><small id="batv"></small></span></span></h2>
       <div class="row" style="margin-bottom:8px">
         <div class="stat"><div class="v" id="t-chip">–</div><div class="l">Chip temp °C</div></div>
-        <div class="stat"><div class="v" id="t-bat">–</div><div class="l">Battery V (÷2 assumed)</div></div>
-        <div class="stat"><div class="v" id="hz">–</div><div class="l">Samples / s</div></div>
+        <div class="stat"><div class="v" id="t-imu">–</div><div class="l">IMU temp °C</div></div>
+        <div class="stat"><div class="v" id="hz">–</div><div class="l">IMU samples / s</div></div>
         
       </div>
       <div id="console" style="height:150px"></div>
@@ -194,24 +190,30 @@
   </div>
   <div class="col center">
     <section class="card">
-      <h2>XIAO ESP32-S3 Plus pinout <span class="r hint">from the Seeed wiki</span></h2>
-      <div class="boardwrap" id="boardwrap"><img src="xiao_s3_plus_pinout.jpg" alt="pinout"></div>
-      <div class="legend-note">Live pin states are in the GPIO list on the left; click a pin there to graph it. Every pin except G0 (BOOT) and G21 (user LED) can be driven or pulled. Pin names D0&ndash;D19 are Seeed&rsquo;s; the list shows the GPIO number.</div>
+      <h2>Board overview <span class="r hint">from the Seeed wiki</span></h2>
+      <div class="boardwrap" id="boardwrap"><img src="xiao_114_display_overview.jpg" alt="board overview"></div>
+      <div class="legend-note">Live pin states are in the GPIO list on the left; click a pin there to graph it. Pads D9, D11&ndash;D13 and D15 are the only ones not already used by the screen, buttons, microphone or IMU; they can be driven or pulled.</div>
     </section>
   </div>
   <div class="col right">
     <section class="card">
-      <h2>Button, LED &amp; analog <span class="r hint">BOOT G0 · user LED G21</span></h2>
+      <h2>Battery, buttons &amp; screen <span class="r hint">LiPo on the back connector</span></h2>
       <div class="row">
-        <div class="stat"><div class="l" style="margin-bottom:4px">BOOT button</div><span class="pill" id="keyA">pressed</span></div>
-        <div class="stat"><div class="v" id="an-v">–</div><div class="l">Analog pin V</div></div>
-        <div class="stat"><div class="v" id="bat-v">–</div><div class="l">Battery V</div></div>
+        <div class="stat"><div class="v" id="bat-mv">–</div><div class="l">Battery mV (D16 × 2.975)</div></div>
+        <div class="stat"><div class="v" id="bat-pct">–</div><div class="l">Charge %<div class="bar"><i id="bat-bar"></i></div></div></div>
+        <div class="stat"><div class="l" style="margin-bottom:4px">Buttons</div><span class="pill" id="keyA">A (left)</span> <span class="pill" id="keyB">B (right)</span> <span class="pill" id="keyC">C (side)</span></div>
+      </div>
+      <div class="chart" id="ch-bat" style="height:110px;margin-top:6px"></div>
+      <div class="ctl">
+        <input type="color" id="lcdcol" value="#1f6fd1"><button id="lcdfill">Fill screen</button>
+        <button id="lcdtest">Test pattern</button>
+        <label class="hint">Backlight <input type="range" id="bl" min="0" max="100" value="100" style="width:110px"></label>
       </div>
       <div class="ctl">
-        <button id="led-on">LED on</button><button id="led-off">LED off</button><button id="led-blink">Blink</button>
+        <button id="led-on">User LED on</button><button id="led-off">User LED off</button><button id="led-blink">Blink</button>
         <button id="stop" disabled>Stop streaming</button>
       </div>
-      <div class="legend-note">The user LED is wired active-low (the dashboard handles that). The dashboard program runs from RAM and writes nothing to flash. The battery figure reads GPIO10 and assumes a 2:1 divider; with no battery fitted it just shows what the charger supplies.</div>
+      <div class="legend-note">The screen is driven directly by the dashboard program (nothing is written to flash). The battery figure assumes the 316 k / 160 k divider on D16; with no battery fitted it shows what the charger supplies. There is no charge-status signal.</div>
     </section>
     <section class="card">
       <h2>Selected pin <span class="r" id="selname"></span></h2>
@@ -226,25 +228,74 @@
   </div>
   <div class="top">
     <section class="card">
-      <h2>Analog input (V) <span class="r"><select id="an-pin"></select></span></h2>
-      <div class="chart" id="ch-an"></div>
-      <div class="legend-note">12-bit ADC with 11 dB attenuation: about 0&ndash;3.1 V. A pin with nothing connected floats and reads noise. Wi-Fi blocks ADC2 pins (G11&ndash;G20), so only ADC1 pins (G1&ndash;G10) are offered.</div>
+      <h2>Accelerometer (g) <span class="r hint">LSM6DS3 · ±8 g</span></h2>
+      <div class="legend" id="lg-acc"></div>
+      <div class="chart" id="ch-acc" style="height:190px"></div>
     </section>
     <section class="card">
-      <h2>Battery (V) <span class="r hint">GPIO10, ADC_BAT</span></h2>
-      <div class="chart" id="ch-bat"></div>
+      <h2>Gyroscope (°/s) <span class="r hint">±2000 °/s</span></h2>
+      <div class="legend" id="lg-gyr"></div>
+      <div class="chart" id="ch-gyr"></div>
+    </section>
+    <section class="card">
+      <h2>Microphone level <span class="r hint">PDM mic on G1 / G2</span></h2>
+      <div class="row" style="margin-bottom:4px"><div class="stat"><div class="v" id="mic-v">–</div><div class="l">Level (idle about 2)</div></div><label class="hint"><input type="checkbox" id="mic-on" checked> run the microphone</label></div>
+      <div class="chart" id="ch-mic" style="height:150px"></div>
     </section>
   </div>
   <div class="bottom">
-    <section class="card wide">
-      <h2>PWM output <span class="r hint">any free pin</span></h2>
-      <div class="ctl" style="margin-top:0">
-        <label class="hint">Pin <select id="pwm-pin"></select></label>
-        <label class="hint">Frequency <input type="number" id="pwm-f" value="1000" min="1" max="1000000" style="width:100px"> Hz</label>
-        <label class="hint">Duty <input type="range" id="pwm-d" min="0" max="100" value="50" style="width:140px"> <span id="pwm-dv">50%</span></label>
-        <button id="pwm-go" class="primary">Start</button><button id="pwm-stop">Stop</button>
+    <section class="card">
+      <h2>Orientation <span class="r"><span class="segs"><button class="seg active" id="v-air">Aircraft</button><button class="seg" id="v-dials">Dials</button></span></span></h2>
+      <div id="view-air" class="dials">
+        <div class="dial"><canvas id="adi"></canvas><div class="dl">Attitude</div></div>
+        <div class="dial"><canvas id="hdg"></canvas><div class="dl">Heading (relative)</div></div>
       </div>
-      <div class="legend-note">Starts a PWM signal on the chosen pin; watch it in the GPIO list, or connect an LED with a resistor, a buzzer or a scope. Changing a pin&rsquo;s mode in the Selected pin card stops its PWM.</div>
+      <div id="view-dials" class="dials" style="display:none">
+        <div class="dial"><canvas id="dial-roll"></canvas><div class="dl">Roll</div></div>
+        <div class="dial"><canvas id="dial-pitch"></canvas><div class="dl">Pitch</div></div>
+      </div>
+      <div class="row" style="justify-content:space-around;margin-top:8px">
+        <div class="stat"><div class="v" id="roll">–</div><div class="l">Roll °</div></div>
+        <div class="stat"><div class="v" id="pitch">–</div><div class="l">Pitch °</div></div>
+        <div class="stat"><div class="v" id="yaw">–</div><div class="l">Yaw °</div></div>
+        <div class="stat"><div class="v" id="mag">–</div><div class="l">|a| g</div></div>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <button id="yawzero">Zero yaw</button>
+        <label class="hint"><input type="checkbox" id="yawinv"> invert yaw</label>
+        <span class="hint" id="yawstat"></span>
+      </div>
+      <div class="legend-note">Yaw is integrated from the gyro (the board has no magnetometer), so it is relative to where you zeroed it and drifts slowly. Keep the board still for 1.5 s when zeroing.</div>
+    </section>
+    <section class="card" id="txt-card">
+      <h2>Screen text <span class="r hint">type here, shows on the screen</span></h2>
+      <textarea id="tx-in" rows="3" placeholder="Type a message…" style="width:100%;font:inherit;padding:7px 9px;border:1px solid var(--line);border-radius:7px;background:#fff;resize:vertical">Hello!</textarea>
+      <div class="ctl">
+        <label class="hint">Size <select id="tx-size"><option value="0" selected>Auto-fit</option><option value="14">14 px</option><option value="20">20 px</option><option value="28">28 px</option><option value="40">40 px</option></select></label>
+        <label class="hint">Align <select id="tx-align"><option value="c" selected>Centred</option><option value="l">Left / top</option></select></label>
+        <label class="hint">Text <input type="color" id="tx-fg" value="#ffffff"></label>
+        <label class="hint">Background <input type="color" id="tx-bg" value="#1f6fd1"></label>
+      </div>
+      <div style="margin-top:10px;background:#1d1a14;padding:6px;border-radius:8px;display:inline-block;max-width:100%"><canvas id="tx-prev" style="display:block;image-rendering:pixelated;max-width:100%"></canvas></div>
+      <div class="ctl"><button id="tx-send" class="primary">Send to screen</button><button id="tx-clear">Clear screen</button><button id="tx-off">Screen off</button><button id="tx-on">Screen on</button>
+        <label class="hint"><input type="checkbox" id="tx-live"> send as I type</label><span class="hint" id="tx-stat"></span></div>
+      <div class="legend-note" style="font-size:11.5px;color:var(--muted);margin-top:6px">The page draws your text as a picture the size of the screen (preview above) and sends it to the board, so no font is needed on the board. Set the screen geometry in the Screen setup card first.</div>
+    </section>
+    <section class="card wide" id="cfg-card">
+      <h2>Screen setup <span class="r hint">this panel needs its geometry set; the values are remembered in this browser</span></h2>
+      <div class="ctl" style="margin-top:0">
+        <label class="hint">Orientation <select id="cfg-m">
+          <option value="0">0x00 portrait</option><option value="96">0x60 landscape</option><option value="192">0xC0 portrait, flipped</option><option value="160" selected>0xA0 landscape, flipped</option>
+          <option value="64">0x40 portrait, mirrored</option><option value="128">0x80 portrait, mirrored</option><option value="32">0x20 landscape, mirrored</option><option value="224">0xE0 landscape, mirrored</option></select></label>
+        <label class="hint"><input type="checkbox" id="cfg-bgr"> BGR colour order</label>
+        <label class="hint"><input type="checkbox" id="cfg-inv" checked> Invert</label>
+        <label class="hint">X offset <input type="number" id="cfg-x" value="40" min="0" max="239" style="width:64px"></label>
+        <label class="hint">Y offset <input type="number" id="cfg-y" value="52" min="0" max="319" style="width:64px"></label>
+        <label class="hint">Width <input type="number" id="cfg-w" value="240" min="8" max="320" style="width:64px"></label>
+        <label class="hint">Height <input type="number" id="cfg-h" value="135" min="8" max="320" style="width:64px"></label>
+        <button id="cfg-apply" class="primary">Apply + test pattern</button>
+      </div>
+      <div class="legend-note">The test pattern has a border (top red, bottom green, left yellow, right cyan), one / two / three / four white blocks in the top-left / top-right / bottom-left / bottom-right corners, a big F, and red, green and blue squares. Adjust until all four borders show, the F reads correctly and the colours match. Seeed documents portrait as 0x00 with offsets 52 / 40 and landscape as 0xA0 with 40 / 52.</div>
     </section>
   </div>
     <section class="card" id="midi-card" style="grid-column: 1 / -1">
@@ -261,20 +312,95 @@
 
 <!-- MicroPython program uploaded to the board over the raw REPL. Nothing is written to flash. -->
 <script type="text/plain" id="firmware">
-import sys, time, select, math
-from machine import Pin, PWM, ADC
+import sys, time, select, struct, math, binascii
+from machine import Pin, I2C, PWM, SPI, ADC, I2S
 import esp32
-PINS = (0,1,2,3,4,5,6,7,8,9,11,12,13,21,38,39,40,41,42,43,44)
-FREE = (1,2,3,4,5,6,7,8,9,11,12,13,38,39,40,41,42,43,44)
+i2c = I2C(0, scl=Pin(6), sda=Pin(5), freq=400000)
+A = 0x6A
+imu_ok = False
+try:
+    i2c.writeto_mem(A, 0x12, b"\x44")
+    i2c.writeto_mem(A, 0x10, b"\x5c")
+    i2c.writeto_mem(A, 0x11, b"\x5c")
+    time.sleep_ms(100)
+    imu_ok = i2c.readfrom_mem(A, 0x0F, 1)[0] in (0x69, 0x6A)
+except Exception as e:
+    print("#imu error:", e)
+PINS = (0,1,2,3,4,5,6,7,8,9,11,12,13,21,38,39,40,41,43,44)
+FREE = (8,38,39,40)
 led = Pin(21, Pin.OUT, value=1)
 P = [(n, Pin(n)) for n in PINS]
 for n in FREE: Pin(n, Pin.IN)
-Pin(0, Pin.IN, Pin.PULL_UP)
+for n in (0, 11, 43, 44): Pin(n, Pin.IN, Pin.PULL_UP)
 poll = select.poll(); poll.register(sys.stdin, select.POLLIN)
 badc = ADC(Pin(10), atten=ADC.ATTN_11DB)
-adc = None; adc_pin = 0
-pw = {}
 blink = 0
+PC = bytes(bin(i).count("1") for i in range(256))
+mic = None; mic_run = 1; mbuf = bytearray(2048); mmv = memoryview(mbuf)
+def mic_start():
+    global mic
+    try: mic = I2S(0, sck=Pin(1), ws=Pin(42), sd=Pin(2), mode=I2S.RX, bits=16, format=I2S.STEREO, rate=44100, ibuf=4096)
+    except Exception as e: print("#mic error:", e); mic = None
+def mic_level():
+    n = mic.readinto(mbuf)
+    g = [sum(PC[b] for b in mmv[i:i + 32]) for i in range(0, n, 32)]
+    m = sum(g) / len(g)
+    return (sum((x - m) ** 2 for x in g) / len(g)) ** 0.5
+lcd = None; bl = None
+cfg = [0xA0, 40, 52, 240, 135, 1, 0]
+def lcd_cmd(c, data=None):
+    dc, cs, sp = lcd
+    dc.value(0); cs.value(0); sp.write(bytes([c])); cs.value(1)
+    if data:
+        dc.value(1); cs.value(0); sp.write(data); cs.value(1)
+def lcd_apply():
+    lcd_cmd(0x36, bytes([cfg[0] | (8 if cfg[6] else 0)])); lcd_cmd(0x21 if cfg[5] else 0x20)
+def lcd_init():
+    global lcd, bl
+    rst = Pin(13, Pin.OUT); dc = Pin(4, Pin.OUT); cs = Pin(3, Pin.OUT, value=1)
+    sp = SPI(1, baudrate=20000000, polarity=0, phase=0, sck=Pin(7), mosi=Pin(9))
+    lcd = (dc, cs, sp)
+    rst.value(0); time.sleep_ms(10); rst.value(1); time.sleep_ms(120)
+    lcd_cmd(1); time.sleep_ms(150); lcd_cmd(0x11); time.sleep_ms(120)
+    lcd_cmd(0x3A, b"\x55"); lcd_apply(); lcd_cmd(0x13); lcd_cmd(0x29)
+    bl = PWM(Pin(12), freq=2000, duty_u16=65535)
+def lcd_win(x, y, w, h):
+    lcd_cmd(0x2A, struct.pack(">HH", cfg[1] + x, cfg[1] + x + w - 1)); lcd_cmd(0x2B, struct.pack(">HH", cfg[2] + y, cfg[2] + y + h - 1)); lcd_cmd(0x2C)
+def c565(r, g, b): return struct.pack(">H", ((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3))
+def lcd_rect(x, y, w, h, col):
+    lcd_win(x, y, w, h)
+    dc, cs, sp = lcd
+    line = col * w
+    dc.value(1); cs.value(0)
+    for _ in range(h): sp.write(line)
+    cs.value(1)
+def lcd_fill(r, g, b):
+    if lcd is None: lcd_init()
+    lcd_rect(0, 0, cfg[3], cfg[4], c565(r, g, b))
+def lcd_test():
+    if lcd is None: lcd_init()
+    w, h = cfg[3], cfg[4]
+    k = c565(255, 255, 255)
+    lcd_rect(0, 0, w, h, c565(0, 0, 60))
+    lcd_rect(0, 0, w, 3, c565(255, 0, 0)); lcd_rect(0, h - 3, w, 3, c565(0, 255, 0)); lcd_rect(0, 0, 3, h, c565(255, 255, 0)); lcd_rect(w - 3, 0, 3, h, c565(0, 255, 255))
+    for i in range(1): lcd_rect(6 + i * 14, 6, 10, 10, k)
+    for i in range(2): lcd_rect(w - 16 - i * 14, 6, 10, 10, k)
+    for i in range(3): lcd_rect(6 + i * 14, h - 16, 10, 10, k)
+    for i in range(4): lcd_rect(w - 16 - i * 14, h - 16, 10, 10, k)
+    cx, cy = w // 2, h // 2 - 8
+    lcd_rect(cx - 16, cy - 28, 10, 56, k); lcd_rect(cx - 16, cy - 28, 36, 10, k); lcd_rect(cx - 16, cy - 4, 26, 10, k)
+    for i, col in enumerate(((255, 0, 0), (0, 255, 0), (0, 0, 255))): lcd_rect(cx - 36 + i * 26, h - 36, 22, 14, c565(*col))
+imgbuf = bytearray()
+def lcd_img(w, h, fg, bg):
+    if lcd is None: lcd_init()
+    f = c565(*fg); g = c565(*bg)
+    tbl = [b"".join(f if (k >> (7 - i)) & 1 else g for i in range(8)) for k in range(256)]
+    rb = (w + 7) // 8
+    lcd_win(0, 0, w, h)
+    dc, cs, sp = lcd
+    dc.value(1); cs.value(0)
+    for r in range(h): sp.write(b"".join(tbl[x] for x in imgbuf[r * rb:(r + 1) * rb])[:w * 2])
+    cs.value(1)
 import network, json, binascii
 sta = network.WLAN(network.STA_IF)
 def wj(o): print('{"wifi":' + json.dumps(o) + '}')
@@ -339,25 +465,28 @@ def mid_send(on, note, vel):
     for c in list(_mc):
         try: _ble.gatts_notify(c, _mh, p)
         except Exception as e: print("#midi send:", e)
-def set_an(n):
-    global adc, adc_pin
-    if adc_pin and adc_pin != 10 and adc_pin in FREE and adc_pin not in pw: Pin(adc_pin, Pin.IN)
-    adc_pin = n
-    adc = badc if n == 10 else ADC(Pin(n), atten=ADC.ATTN_11DB)
-def set_pwm(n, f, d):
-    if n not in FREE: return
-    if n in pw: pw.pop(n).deinit(); Pin(n, Pin.IN)
-    if f > 0: pw[n] = PWM(Pin(n), freq=f, duty_u16=d * 65535 // 100)
 def cmd(l):
-    global period, blink
+    global period, blink, imgbuf, mic_run
     w = l.split()
     if not w: return
     try:
         c = w[0]
         if c == "rate": period = max(10, 1000 // int(w[1]))
         elif c == "led": blink = 1 if w[1] == "2" else 0; led.value(0 if w[1] == "1" else 1)
-        elif c == "an": set_an(int(w[1]))
-        elif c == "pwm": set_pwm(int(w[1]), int(w[2]), int(w[3]))
+        elif c == "mic":
+            mic_run = int(w[1])
+            if mic_run and mic is None: mic_start()
+        elif c == "lcdcfg":
+            cfg[:] = [int(w[1]), int(w[2]), int(w[3]), int(w[4]), int(w[5]), int(w[6]), int(w[7])]
+            if lcd is not None: lcd_apply()
+        elif c == "lcdtest": lcd_test()
+        elif c == "lcd": lcd_fill(int(w[1]), int(w[2]), int(w[3]))
+        elif c == "bl":
+            if lcd is None: lcd_init()
+            bl.duty_u16(max(0, min(100, int(w[1]))) * 65535 // 100)
+        elif c == "imgclr": imgbuf = bytearray()
+        elif c == "imgb": imgbuf.extend(binascii.a2b_base64(w[1]))
+        elif c == "imgshow": lcd_img(int(w[1]), int(w[2]), (int(w[3]), int(w[4]), int(w[5])), (int(w[6]), int(w[7]), int(w[8])))
         elif c == "midion": mid_start(" ".join(w[1:]) or "MIDI")
         elif c == "midi": mid_send(w[1] == "1", int(w[2]), int(w[3]))
         elif c == "wstat": wstat()
@@ -367,7 +496,6 @@ def cmd(l):
         elif c == "mode":
             n = int(w[1]); x = w[2]
             if n in FREE:
-                if n in pw: pw.pop(n).deinit()
                 if x == "i": Pin(n, Pin.IN)
                 elif x == "u": Pin(n, Pin.IN, Pin.PULL_UP)
                 elif x == "d": Pin(n, Pin.IN, Pin.PULL_DOWN)
@@ -385,10 +513,11 @@ def avg_mv(a):
     for _ in range(8): t += a.read_uv()
     return t // 8000
 period = 40
-print('{"hello":1,"fw":"%s"}' % sys.version.split(";")[-1].strip())
-set_an(1)
+print('{"hello":1,"imu":%d,"i2c":%s,"fw":"%s"}' % (1 if imu_ok else 0, str(i2c.scan()), sys.version.split(";")[-1].strip()))
+mic_start()
 prev = mask(); edges = 0; last = time.ticks_ms(); bt = last
-bn = 0; bv = 0
+ax = ay = az = gx = gy = gz = 0.0; it = 0.0
+bv = 0; bn = 0; ml = 0.0
 while True:
     m = mask(); edges |= m ^ prev; prev = m
     if poll.poll(0): cmd(sys.stdin.readline())
@@ -396,13 +525,22 @@ while True:
     if blink and time.ticks_diff(now, bt) >= 250: bt = now; led.value(not led.value())
     if time.ticks_diff(now, last) >= period:
         last = now
-        try: an = avg_mv(adc)
-        except Exception: an = -1
+        if imu_ok:
+            try:
+                d = struct.unpack("<hhhhhhh", i2c.readfrom_mem(A, 0x20, 14))
+                it = 25 + d[0] / 16
+                gx, gy, gz = d[1] * 0.07, d[2] * 0.07, d[3] * 0.07
+                ax, ay, az = d[4] / 4096, d[5] / 4096, d[6] / 4096
+            except Exception as e:
+                print("#imu read:", e)
         if bn % 10 == 0:
-            try: bv = avg_mv(badc)
+            try: bv = avg_mv(badc) * 2975 // 1000
             except Exception: bv = 0
         bn += 1
-        print('{"t":%d,"p":%d,"e":%d,"c":%.1f,"a":%d,"b":%d}' % (now, m, edges, esp32.mcu_temperature(), an, bv))
+        if mic is not None and mic_run:
+            try: ml = mic_level()
+            except Exception as e: print("#mic read:", e)
+        print('{"t":%d,"a":[%.3f,%.3f,%.3f],"g":[%.1f,%.1f,%.1f],"p":%d,"e":%d,"c":%.1f,"i":%.1f,"v":%d,"m":%.1f}' % (now, ax, ay, az, gx, gy, gz, m, edges, esp32.mcu_temperature(), it, bv, ml))
         edges = 0
     time.sleep_us(300)
 </script>
@@ -413,22 +551,22 @@ const $ = id => document.getElementById(id);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const bit = (v, n) => Math.floor(v / Math.pow(2, n)) % 2;   // 49-bit safe
 
-// ---------- pin metadata (from Seeed's XIAO ESP32-S3 Plus pin map) ----------
+// ---------- pin metadata (from Seeed's wiki and schematic for the XIAO 1.14" display board) ----------
 const GROUPS = {
-  io:   ['Front pads D0–D10', '--io'],
-  back: ['Back pads D11–D19', '--sensor'],
-  ui:   ['BOOT button / user LED', '--ui'],
+  io:     ['Free pads', '--io'],
+  sensor: ['I2C (IMU, Grove) / microphone', '--sensor'],
+  lcd:    ['Screen (ST7789)', '--cam'],
+  ui:     ['Buttons / LED', '--ui'],
 };
 const PIN_INFO = [
-  [0, 'BOOT button (low = pressed)', 'ui'], [21, 'User LED (low = on)', 'ui'],
-  [1, 'D0 · A0', 'io'], [2, 'D1 · A1', 'io'], [3, 'D2 · A2', 'io'], [4, 'D3 · A3', 'io'], [5, 'D4 · A4 · SDA', 'io'], [6, 'D5 · A5 · SCL', 'io'],
-  [43, 'D6 · UART TX', 'io'], [44, 'D7 · UART RX', 'io'], [7, 'D8 · A8 · SCK', 'io'], [8, 'D9 · A9 · MISO', 'io'], [9, 'D10 · A10 · MOSI', 'io'],
-  [38, 'D11', 'back'], [39, 'D12', 'back'], [40, 'D13', 'back'], [41, 'D14', 'back'], [42, 'D15', 'back'],
-  [13, 'D17 · SPI1 SCK', 'back'], [12, 'D18 · SPI1 MISO', 'back'], [11, 'D19 · SPI1 MOSI', 'back'],
+  [43, 'D6 · Button A (left, low = pressed)', 'ui'], [44, 'D7 · Button B (right)', 'ui'], [11, 'D19 · Button C (side)', 'ui'], [0, 'BOOT (XIAO)', 'ui'], [21, 'User LED (low = on)', 'ui'],
+  [1, 'D0 · PDM mic clock', 'sensor'], [2, 'D1 · PDM mic data', 'sensor'], [5, 'D4 · I2C SDA (IMU, Grove)', 'sensor'], [6, 'D5 · I2C SCL (IMU, Grove)', 'sensor'], [41, 'D14 · IMU INT1', 'sensor'],
+  [3, 'D2 · Screen CS', 'lcd'], [4, 'D3 · Screen DC', 'lcd'], [7, 'D8 · Screen SCK', 'lcd'], [9, 'D10 · Screen MOSI', 'lcd'], [13, 'D17 · Screen RST', 'lcd'], [12, 'D18 · Screen backlight', 'lcd'],
+  [8, 'D9 · not connected', 'io'], [38, 'D11 · I2S SD pad', 'io'], [39, 'D12 · I2S SCK pad', 'io'], [40, 'D13 · I2S WS pad', 'io'],
 ].map(([n, fn, grp]) => ({ n, fn, grp }));
-const IMG_W = 2400, IMG_H = 1249;
+const IMG_W = 1800, IMG_H = 1350;
 const HOTSPOTS = [];
-const FREE = [1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 13, 38, 39, 40, 41, 42, 43, 44];
+const FREE = [8, 38, 39, 40];
 const cssVar = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 
 // ---------- data store ----------
@@ -437,12 +575,13 @@ let samples = [];              // {t (s), a[3], g[3], v (mV), p, e, c, i}
 let tNow = 0, paused = false, windowSec = 10;
 let pinEdges = {};             // total edge counts since connect
 let flashQueue = new Set();
-let selPin = 0;
+let selPin = 43;
 let hello = null;
 
 function addSample(o) {
-  const s = { t: o.t / 1000, p: o.p, e: o.e, c: o.c, an: o.a < 0 ? null : o.a / 1000, bv: o.b * 2 / 1000, b: o.b };
+  const s = { t: o.t / 1000, a: o.a, g: o.g, p: o.p, e: o.e, c: o.c, i: o.i, v: o.v, m: o.m };
   if (samples.length && s.t < samples[samples.length - 1].t) samples = [];
+  yawUpdate(s);   // device clock wrapped / restarted
   samples.push(s); tNow = s.t;
   while (samples.length && samples[0].t < s.t - MAXAGE) samples.shift();
   for (const { n } of PIN_INFO) if (bit(o.e, n)) { pinEdges[n] = (pinEdges[n] || 0) + 1; flashQueue.add(n); }
@@ -525,9 +664,18 @@ class Chart {
   }
 }
 
-const chAn = new Chart($('ch-an'), { series: [{ name: 'V', color: cssVar('--x'), get: s => s.an }], y: [0, 3.4] });
-const chBat = new Chart($('ch-bat'), { series: [{ name: 'V', color: cssVar('--hi'), get: s => s.bv }], minSpan: 0.2 });
+const accSeries = [['x', '--x', 0], ['y', '--y', 1], ['z', '--z', 2]].map(([n, c, k]) => ({ name: n, color: cssVar(c), get: s => s.a[k] }));
+const gyrSeries = [['x', '--x', 0], ['y', '--y', 1], ['z', '--z', 2]].map(([n, c, k]) => ({ name: n, color: cssVar(c), get: s => s.g[k] }));
+const chAcc = new Chart($('ch-acc'), { series: accSeries, minSpan: 1, include0: true });
+const chGyr = new Chart($('ch-gyr'), { series: gyrSeries, minSpan: 20, include0: true });
+const chBat = new Chart($('ch-bat'), { series: [{ name: 'V', color: cssVar('--hi'), get: s => s.v / 1000 }], minSpan: 0.1 });
+const chMic = new Chart($('ch-mic'), { series: [{ name: 'level', color: cssVar('--sensor'), get: s => s.m }], y: [0, 30] });
 let chPin = null;
+
+function mkLegend(el, series, unit) {
+  el.innerHTML = series.map((s, i) => `<span><b style="background:${s.color}"></b>${s.name} <span id="${el.id}-${i}">–</span> ${unit}</span>`).join('');
+}
+mkLegend($('lg-acc'), accSeries, 'g'); mkLegend($('lg-gyr'), gyrSeries, '°/s');
 
 // ---------- pins UI ----------
 const pinEls = {};
@@ -540,7 +688,7 @@ const pinEls = {};
     host.appendChild(b); pinEls[info.n] = b;
   }
   for (const [k, [label, v]] of Object.entries(GROUPS)) $('pinlegend').insertAdjacentHTML('beforeend', `<span><b style="background:var(${v})"></b>${label}</span>`);
-  for (const [n, fn] of [[19, 'USB D−'], [20, 'USB D+']]) {   // shown but not readable
+  for (const [n, fn] of [[19, 'USB D−'], [20, 'USB D+'], [10, 'D16 · battery divider (ADC)'], [42, 'D15 · mic dummy WS clock']]) {   // shown but not readable
     const b = document.createElement('div'); b.className = 'pin na'; b.style.setProperty('--c', cssVar('--na'));
     b.innerHTML = `<div class="n"><span>G${n}</span><span class="s">USB</span></div><div class="f">${fn}</div>`; host.appendChild(b);
   }
@@ -596,11 +744,18 @@ function render() {
   const now = performance.now();
   if (now - lastRateT > 1000) { $('hz').textContent = connected ? (rateCount * 1000 / (now - lastRateT)).toFixed(1) : '–'; rateCount = 0; lastRateT = now; }
   if (!last || paused) return;
-  chAn.draw(samples, windowSec); chBat.draw(samples, windowSec);
-  chPin.draw(samples, windowSec);
-  $('keyA').classList.toggle('on', !bit(last.p, 0));
-  $('t-chip').textContent = last.c > -1 ? last.c.toFixed(1) : '–'; $('t-bat').textContent = last.b ? last.bv.toFixed(2) : '–';
-  $('bat-v').textContent = last.b ? last.bv.toFixed(2) : '–'; $('an-v').textContent = last.an == null ? '–' : last.an.toFixed(3);
+  [chAcc, chGyr].forEach((c, i) => c.draw(samples, windowSec));
+  chPin.draw(samples, windowSec); chBat.draw(samples, windowSec); chMic.draw(samples, windowSec);
+  if (last.v) batPill(Math.max(0, Math.min(100, (last.v - 3300) / 9)), last.v / 1000); $('bat-mv').textContent = last.v || '–'; $('bat-pct').textContent = last.v ? Math.max(0, Math.min(100, Math.round((last.v - 3300) / 9))) : '–'; $('bat-bar').style.width = (last.v ? Math.max(0, Math.min(100, (last.v - 3300) / 9)) : 0) + '%';
+  $('mic-v').textContent = last.m.toFixed(1);
+  $('keyA').classList.toggle('on', !bit(last.p, 43)); $('keyB').classList.toggle('on', !bit(last.p, 44)); $('keyC').classList.toggle('on', !bit(last.p, 11));
+  for (let k = 0; k < 3; k++) { $('lg-acc-' + k).textContent = f(last.a[k]); $('lg-gyr-' + k).textContent = f(last.g[k], 1); }
+  $('t-chip').textContent = last.c.toFixed(1); $('t-imu').textContent = last.i.toFixed(1);
+  // orientation
+  const [ax, ay, az] = last.a, roll = Math.atan2(-ax, Math.hypot(ay, az)) * 180 / Math.PI, pitch = Math.atan2(ay, az) * 180 / Math.PI;
+  $('roll').textContent = roll.toFixed(0); $('pitch').textContent = pitch.toFixed(0); $('mag').textContent = Math.hypot(ax, ay, az).toFixed(2);
+  if (viewAir) { drawADI(roll, pitch); drawHdg(last.yaw || 0); } else { drawDial('dial-roll', roll, cssVar('--x')); drawDial('dial-pitch', pitch, cssVar('--y')); }
+  $('yaw').textContent = (last.yaw || 0).toFixed(0);
   // pins
   for (const { n } of PIN_INFO) {
     const el = pinEls[n], hi = bit(last.p, n) === 1;
@@ -622,9 +777,97 @@ function render() {
   $('sel-edges').textContent = edges + (samples.some(s => s.t >= t0 && bit(s.e, selPin)) ? '+' : '');
   $('sel-duty').textContent = (tot ? Math.round(hiT / tot * 100) + '%' : '–');
 }
+function drawADI(roll, pitch) {
+  const cv = $('adi'), dpr = window.devicePixelRatio || 1, S = 150;
+  if (cv.width !== S * dpr || cv.height !== S * dpr) { cv.width = S * dpr; cv.height = S * dpr; }
+  const c = cv.getContext('2d'); c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, S, S);
+  const R = S / 2 - 4, k = 1.5, off = Math.max(-400, Math.min(400, pitch * k));
+  c.save(); c.beginPath(); c.arc(S / 2, S / 2, R, 0, 7); c.clip();
+  c.translate(S / 2, S / 2); c.rotate(-roll * Math.PI / 180);
+  c.fillStyle = '#7fb2e5'; c.fillRect(-S * 3, -S * 3 + off, S * 6, S * 3);        // sky
+  c.fillStyle = '#a67c52'; c.fillRect(-S * 3, off, S * 6, S * 3);                 // ground
+  c.strokeStyle = '#fff'; c.fillStyle = '#fff'; c.lineWidth = 1.5; c.font = '9px -apple-system, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+  c.beginPath(); c.moveTo(-S * 3, off); c.lineTo(S * 3, off); c.stroke();
+  for (let p = -80; p <= 80; p += 10) {            // pitch ladder
+    if (!p) continue; const y = off - p * k, w = p % 20 === 0 ? 20 : 10;
+    c.beginPath(); c.moveTo(-w, y); c.lineTo(w, y); c.stroke();
+    if (p % 20 === 0) { c.fillText(Math.abs(p), -w - 9, y); c.fillText(Math.abs(p), w + 9, y); }
+  }
+  c.restore();
+  c.strokeStyle = '#8a7a5a'; c.lineWidth = 3; c.beginPath(); c.arc(S / 2, S / 2, R, 0, 7); c.stroke();
+  // roll scale (fixed ticks) + moving pointer
+  c.strokeStyle = '#fff'; c.lineWidth = 1.5;
+  for (const t of [-60, -45, -30, -20, -10, 0, 10, 20, 30, 45, 60]) {
+    const a = (t - 90) * Math.PI / 180, r0 = R - (t % 30 === 0 ? 9 : 5);
+    c.beginPath(); c.moveTo(S / 2 + r0 * Math.cos(a), S / 2 + r0 * Math.sin(a)); c.lineTo(S / 2 + R * Math.cos(a), S / 2 + R * Math.sin(a)); c.stroke();
+  }
+  c.save(); c.translate(S / 2, S / 2); c.rotate(-roll * Math.PI / 180); c.fillStyle = '#ffd36e';
+  c.beginPath(); c.moveTo(0, -R + 10); c.lineTo(-5, -R + 20); c.lineTo(5, -R + 20); c.closePath(); c.fill(); c.restore();
+  // fixed aircraft symbol
+  c.strokeStyle = '#d97706'; c.lineWidth = 3; c.beginPath();
+  c.moveTo(S / 2 - 38, S / 2); c.lineTo(S / 2 - 12, S / 2); c.lineTo(S / 2 - 12, S / 2 + 7);
+  c.moveTo(S / 2 + 38, S / 2); c.lineTo(S / 2 + 12, S / 2); c.lineTo(S / 2 + 12, S / 2 + 7); c.stroke();
+  c.fillStyle = '#d97706'; c.beginPath(); c.arc(S / 2, S / 2, 3, 0, 7); c.fill();
+}
+function drawHdg(hdg) {
+  const cv = $('hdg'), dpr = window.devicePixelRatio || 1, S = 150;
+  if (cv.width !== S * dpr || cv.height !== S * dpr) { cv.width = S * dpr; cv.height = S * dpr; }
+  const c = cv.getContext('2d'); c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, S, S);
+  const R = S / 2 - 4, cx = S / 2, cy = S / 2;
+  c.fillStyle = '#2b2619'; c.beginPath(); c.arc(cx, cy, R, 0, 7); c.fill();
+  c.save(); c.translate(cx, cy); c.rotate(-hdg * Math.PI / 180);            // rose turns under the fixed lubber line
+  c.strokeStyle = '#e8dfc8'; c.fillStyle = '#e8dfc8'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.lineWidth = 1.2; c.font = 'bold 12px -apple-system, sans-serif';
+  for (let t = 0; t < 360; t += 10) {
+    const a = (t - 90) * Math.PI / 180, major = t % 30 === 0, r0 = R - (major ? 10 : 5);
+    c.beginPath(); c.moveTo(r0 * Math.cos(a), r0 * Math.sin(a)); c.lineTo(R * Math.cos(a), R * Math.sin(a)); c.stroke();
+    if (t % 90 === 0) { c.fillStyle = t === 0 ? '#ff8a65' : '#e8dfc8'; c.save(); c.translate((R - 22) * Math.cos(a), (R - 22) * Math.sin(a)); c.rotate(hdg * Math.PI / 180); c.fillText('NESW'[t / 90], 0, 0); c.restore(); }
+    else if (major) { c.font = '9px -apple-system, sans-serif'; c.save(); c.translate((R - 20) * Math.cos(a), (R - 20) * Math.sin(a)); c.rotate(hdg * Math.PI / 180); c.fillText(t / 10, 0, 0); c.restore(); c.font = 'bold 12px -apple-system, sans-serif'; }
+  }
+  c.restore();
+  c.fillStyle = '#ffd36e'; c.beginPath(); c.moveTo(cx, cy - R + 1); c.lineTo(cx - 6, cy - R + 13); c.lineTo(cx + 6, cy - R + 13); c.closePath(); c.fill();   // lubber line
+  c.fillStyle = '#d97706'; c.beginPath(); c.moveTo(cx, cy - 16); c.lineTo(cx + 11, cy + 12); c.lineTo(cx, cy + 6); c.lineTo(cx - 11, cy + 12); c.closePath(); c.fill();  // aircraft
+  c.fillStyle = '#fff'; c.font = 'bold 13px -apple-system, sans-serif'; c.textAlign = 'center'; c.fillText(Math.round(hdg) % 360 + '°', cx, cy + 36);
+}
+function drawDial(id, deg, col) {
+  const cv = $(id), dpr = window.devicePixelRatio || 1, S = 140;
+  if (cv.width !== S * dpr || cv.height !== S * dpr) { cv.width = S * dpr; cv.height = S * dpr; }
+  const c = cv.getContext('2d'); c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, S, S);
+  const cx = S / 2, cy = S / 2, R = S / 2 - 6, ang = d => (d - 90) * Math.PI / 180;   // 0° at top, clockwise positive
+  c.fillStyle = '#fff'; c.beginPath(); c.arc(cx, cy, R, 0, 7); c.fill();
+  c.beginPath(); c.moveTo(cx, cy); c.arc(cx, cy, R, ang(0), ang(deg), deg < 0); c.closePath();
+  c.globalAlpha = .28; c.fillStyle = col; c.fill(); c.globalAlpha = 1;                    // wedge from 0° to the angle
+  c.strokeStyle = '#b9ad92'; c.lineWidth = 2; c.beginPath(); c.arc(cx, cy, R, 0, 7); c.stroke();
+  c.font = '10px -apple-system, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillStyle = '#7b6f58'; c.lineWidth = 1;
+  for (let t = -150; t <= 180; t += 30) {
+    const major = t % 90 === 0, r0 = R - (major ? 8 : 4), a = ang(t);
+    c.beginPath(); c.moveTo(cx + r0 * Math.cos(a), cy + r0 * Math.sin(a)); c.lineTo(cx + R * Math.cos(a), cy + R * Math.sin(a)); c.stroke();
+    if (major) c.fillText(t === 180 ? '±180' : String(t), cx + (R - 19) * Math.cos(a), cy + (R - 19) * Math.sin(a));
+  }
+  c.fillText('0', cx, cy - R + 19);
+  c.strokeStyle = col; c.lineWidth = 3; c.lineCap = 'round'; c.beginPath(); c.moveTo(cx, cy); c.lineTo(cx + (R - 3) * Math.cos(ang(deg)), cy + (R - 3) * Math.sin(ang(deg))); c.stroke();
+  c.fillStyle = '#2b2619'; c.beginPath(); c.arc(cx, cy, 4, 0, 7); c.fill();
+}
 requestAnimationFrame(render);
 
 // ---------- serial ----------
+// gyro-integrated yaw (rotation rate about the gravity axis, so it works in any orientation)
+const YAW = { bias: [0, 0, 0], u: [0, 0, 1], yaw: 0, prevT: null, cal: { active: true, until: null, n: 0, sum: [0, 0, 0] }, inv: false };
+function yawStartCal() { YAW.cal = { active: true, until: null, n: 0, sum: [0, 0, 0] }; $('yawstat').textContent = 'calibrating gyro, keep still…'; }
+function yawUpdate(s) {
+  const n = Math.hypot(...s.a) || 1, k = 0.15;
+  YAW.u = YAW.u.map((v, i) => v * (1 - k) + s.a[i] / n * k); const un = Math.hypot(...YAW.u) || 1; YAW.u = YAW.u.map(v => v / un);
+  const c = YAW.cal;
+  if (c.active) {
+    if (c.until === null) c.until = s.t + 1.5;
+    c.n++; for (let i = 0; i < 3; i++) c.sum[i] += s.g[i];
+    if (s.t >= c.until && c.n > 5) { YAW.bias = c.sum.map(v => v / c.n); YAW.yaw = 0; c.active = false; $('yawstat').textContent = 'bias ' + YAW.bias.map(v => v.toFixed(2)).join(', ') + ' °/s'; }
+    s.yaw = YAW.yaw; YAW.prevT = s.t; return;
+  }
+  const dt = YAW.prevT === null ? 0 : Math.min(0.5, s.t - YAW.prevT); YAW.prevT = s.t;
+  const w = (s.g[0] - YAW.bias[0]) * YAW.u[0] + (s.g[1] - YAW.bias[1]) * YAW.u[1] + (s.g[2] - YAW.bias[2]) * YAW.u[2];
+  YAW.yaw = (((YAW.yaw + (YAW.inv ? w : -w) * dt) % 360) + 360) % 360;
+  s.yaw = YAW.yaw;
+}
 let streaming = false;
 let port = null, writer = null, reader = null, connected = false, rxTail = '', lineBuf = '';
 const dec = new TextDecoder();
@@ -641,7 +884,7 @@ function handleLine(line) {
   if (line[0] === '{') {
     try {
       const o = JSON.parse(line);
-      if (o.hello) { hello = o; midiReset(); wifiOnHello(); $('devinfo').textContent = `MicroPython ${o.fw} · 16 MB flash, 8 MB PSRAM`; setStatus('Streaming', 'on'); $('stop').disabled = false; send('an ' + $('an-pin').value + '\n'); }
+      if (o.hello) { hello = o; midiReset(); wifiOnHello(); $('devinfo').textContent = `MicroPython ${o.fw} · I2C ${o.i2c.map(a => '0x' + a.toString(16)).join(', ')} · IMU ${o.imu ? 'ready' : 'NOT ready'}`; setStatus('Streaming', 'on'); $('stop').disabled = false; cfgSend(false); send('mic ' + ($('mic-on').checked ? 1 : 0) + '\n'); }
       else if (o.wifi) wifiMsg(o.wifi);
       else if (o.midi) midiMsg(o.midi);
       else { if (!streaming) { streaming = true; setStatus('Streaming', 'on'); $('stop').disabled = false; } addSample(o); }
@@ -706,7 +949,7 @@ async function connect() {
     port = known.length ? known[0] : await navigator.serial.requestPort({ filters: [{ usbVendorId: 0x303a }] });
     await port.open({ baudRate: 115200 });
   } catch (e) { setStatus('Not connected'); log('Connect failed: ' + e.message, true); port = null; return; }
-  connected = true; streaming = false; $('connect').textContent = 'Disconnect'; samples = []; pinEdges = {}; hello = null; lineBuf = '';
+  connected = true; streaming = false; yawStartCal(); $('connect').textContent = 'Disconnect'; samples = []; pinEdges = {}; hello = null; lineBuf = '';
   writer = port.writable.getWriter(); readLoop();
   // MicroPython's USB serial only transmits while DTR is asserted
   try { await port.setSignals({ dataTerminalReady: true, requestToSend: false }); } catch (e) { log('setSignals: ' + e.message); }
@@ -731,10 +974,29 @@ navigator.serial && navigator.serial.addEventListener('disconnect', () => { if (
 if (!navigator.serial) $('unsupported').style.display = 'block';
 
 const hex = c => [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16));
+$('lcdfill').onclick = () => connected && send('lcd ' + hex($('lcdcol').value).join(' ') + '\n');
+$('lcdtest').onclick = () => connected && send('lcdtest\n');
+$('bl').oninput = e => connected && send('bl ' + e.target.value + '\n');
+$('led-on').onclick = () => connected && send('led 1\n'); $('led-off').onclick = () => connected && send('led 0\n'); $('led-blink').onclick = () => connected && send('led 2\n');
+$('mic-on').onchange = e => connected && send('mic ' + (e.target.checked ? 1 : 0) + '\n');
+// screen geometry (remembered in this browser)
+const CFG_KEY = 'xiao114lcd';
+function cfgLoad() {
+  try { const c = JSON.parse(localStorage.getItem(CFG_KEY)); if (c) { $('cfg-m').value = c.m; $('cfg-bgr').checked = c.bgr; $('cfg-inv').checked = c.inv; $('cfg-x').value = c.x; $('cfg-y').value = c.y; $('cfg-w').value = c.w; $('cfg-h').value = c.h; } } catch (e) {}
+  LCD_W = +$('cfg-w').value; LCD_H = +$('cfg-h').value;
+}
+function cfgSend(test) {
+  const c = { m: +$('cfg-m').value, bgr: $('cfg-bgr').checked, inv: $('cfg-inv').checked, x: +$('cfg-x').value, y: +$('cfg-y').value, w: +$('cfg-w').value, h: +$('cfg-h').value };
+  localStorage.setItem(CFG_KEY, JSON.stringify(c)); LCD_W = c.w; LCD_H = c.h; txPreview();
+  if (!connected) return;
+  send(`lcdcfg ${c.m} ${c.x} ${c.y} ${c.w} ${c.h} ${c.inv ? 1 : 0} ${c.bgr ? 1 : 0}\n`);
+  if (test) send('lcdtest\n');
+}
+$('cfg-apply').onclick = () => cfgSend(true);
 const DEMO = /[?&]demo/.test(location.search);
 
-const DEMO_BITS = (s, b) => { b[0] = (s % 4 > 0.5) ? 1 : 0; b[21] = (s % 2 < 1) ? 1 : 0; b[1] = Math.floor(s * 20) % 2; b[2] = Math.floor(s * 5) % 2; b[38] = Math.floor(s) % 2; };
-const DEMO_SAMPLE = (s, ms, p, e) => ({ t: ms, p, e, c: 38 + Math.sin(s / 9), a: Math.round(1650 + 1400 * Math.sin(1.1 * s)), b: Math.round(1950 + 20 * Math.sin(s / 5)) });
+const DEMO_BITS = (s, b) => { b[43] = (s % 4 > 0.5) ? 1 : 0; b[44] = (s % 7 > 0.4) ? 1 : 0; b[11] = 1; b[0] = 1; b[21] = (s % 2 < 1) ? 1 : 0; b[5] = Math.floor(s * 30) % 2; b[6] = Math.floor(s * 30 + 1) % 2; b[7] = Math.floor(s * 50) % 2; b[9] = Math.floor(s * 60) % 2; b[4] = Math.floor(s * 20) % 2; b[12] = 1; b[1] = Math.floor(s * 100) % 2; };
+const DEMO_SAMPLE = (s, ms, p, e) => ({ t: ms, a: [0.4 * Math.sin(1.3 * s), 0.3 * Math.sin(0.9 * s + 1), 0.9 + 0.1 * Math.cos(1.7 * s)], g: [40 * Math.cos(1.3 * s), 30 * Math.cos(0.9 * s + 1), 8 * Math.sin(2 * s)], p, e, c: 38 + Math.sin(s / 9), i: 30 + Math.sin(s / 12), v: Math.round(3950 - s * 0.5 + 8 * Math.sin(s)), m: Math.max(0, 2 + 8 * Math.abs(Math.sin(s * 1.7)) * (Math.sin(s / 3) > 0 ? 1 : 0.1)) });
 
 // ---------- demo mode (?demo): synthetic data, no board needed ----------
 if (DEMO) {
@@ -751,16 +1013,21 @@ if (DEMO) {
 }
 
 // ---------- controls ----------
+let viewAir = true;
+$('v-air').onclick = () => { viewAir = true; $('view-air').style.display = ''; $('view-dials').style.display = 'none'; $('v-air').classList.add('active'); $('v-dials').classList.remove('active'); };
+$('v-dials').onclick = () => { viewAir = false; $('view-air').style.display = 'none'; $('view-dials').style.display = ''; $('v-dials').classList.add('active'); $('v-air').classList.remove('active'); };
+$('yawzero').onclick = yawStartCal;
+$('yawinv').onchange = e => YAW.inv = e.target.checked;
 $('connect').onclick = connect;
 $('stop').onclick = async () => { await send('\x03'); $('stop').disabled = true; setStatus('Stopped (board at REPL)'); };
 $('win').onchange = e => windowSec = +e.target.value;
 $('rate').onchange = e => connected && send(`rate ${e.target.value}\n`);
 $('pause').onclick = () => { paused = !paused; $('pause').textContent = paused ? 'Resume' : 'Pause'; };
 $('csv').onclick = () => {
-  const rows = ['t_s,pin_mask,edge_mask,chip_C,analog_V,batt_V'];
-  for (const s of samples) rows.push([s.t.toFixed(3), s.p, s.e, s.c, s.an, s.bv].join(','));
+  const rows = ['t_s,ax_g,ay_g,az_g,gx_dps,gy_dps,gz_dps,pin_mask,edge_mask,chip_C,imu_C,batt_mV,mic_level,yaw_deg'];
+  for (const s of samples) rows.push([s.t.toFixed(3), ...s.a, ...s.g, s.p, s.e, s.c, s.i, s.v, s.m, (s.yaw || 0).toFixed(1)].join(','));
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([rows.join('\n')], { type: 'text/csv' }));
-  a.download = 'xiao_s3_plus_' + new Date().toISOString().replace(/[:.]/g, '-') + '.csv'; a.click();
+  a.download = 'xiao_114_display_' + new Date().toISOString().replace(/[:.]/g, '-') + '.csv'; a.click();
 };
 
 // ---------- Wi-Fi card ----------
@@ -803,18 +1070,74 @@ function wfJoin(ssid, pw) {
 }
 $('wf-ping').onclick = () => { if (!connected) return; $('wf-ping').disabled = true; $('wf-pingres').textContent = 'pinging…'; send('wping\n'); };
 
-// ---------- analog, LED and PWM controls ----------
-const AN_PINS = [[1, 'GPIO1 · A0'], [2, 'GPIO2 · A1'], [3, 'GPIO3 · A2'], [4, 'GPIO4 · A3'], [5, 'GPIO5 · A4'], [6, 'GPIO6 · A5'], [7, 'GPIO7 · A8'], [8, 'GPIO8 · A9'], [9, 'GPIO9 · A10'], [10, 'GPIO10 · battery divider']];
-for (const [n, lb] of AN_PINS) $('an-pin').insertAdjacentHTML('beforeend', `<option value="${n}">${lb}</option>`);
-$('an-pin').onchange = e => connected && send('an ' + e.target.value + '\n');
-for (const n of FREE) $('pwm-pin').insertAdjacentHTML('beforeend', `<option value="${n}">G${n} · ${PIN_INFO.find(p => p.n === n).fn}</option>`);
-$('pwm-d').oninput = e => $('pwm-dv').textContent = e.target.value + '%';
-$('pwm-go').onclick = () => connected && send(`pwm ${$('pwm-pin').value} ${Math.max(1, Math.min(1000000, +$('pwm-f').value || 1000))} ${$('pwm-d').value}\n`);
-$('pwm-stop').onclick = () => connected && send(`pwm ${$('pwm-pin').value} 0 0\n`);
-$('led-on').onclick = () => connected && send('led 1\n'); $('led-off').onclick = () => connected && send('led 0\n'); $('led-blink').onclick = () => connected && send('led 2\n');
+function batPill(pct, volts) {
+  const p = Math.max(0, Math.min(100, Math.round(pct)));
+  $('batpill').style.display = 'inline-flex'; $('batpct').textContent = p + '%'; $('batv').textContent = volts.toFixed(2) + ' V';
+  const f = $('batfill'); f.style.width = p + '%'; f.style.background = p > 50 ? cssVar('--hi') : p > 20 ? cssVar('--y') : cssVar('--bad');
+}
+
+// ---------- Screen text card ----------
+let LCD_W = 240, LCD_H = 135; const TXFONT = '600 %spx -apple-system, "Segoe UI", Roboto, sans-serif';
+const txCv = document.createElement('canvas');
+const txCtx = txCv.getContext('2d', { willReadFrequently: true });
+function txWrap(text, maxW) {
+  const out = [];
+  const breakLong = w => { const parts = []; let cur = ''; for (const ch of w) { if (txCtx.measureText(cur + ch).width > maxW && cur) { parts.push(cur); cur = ch; } else cur += ch; } parts.push(cur); return parts; };
+  for (const para of text.split('\n')) {
+    let line = '';
+    for (const word of para.split(' ')) {
+      const t = line ? line + ' ' + word : word;
+      if (!line || txCtx.measureText(t).width <= maxW) line = t; else { out.push(line); line = word; }
+    }
+    out.push(line);
+  }
+  return out.flatMap(l => txCtx.measureText(l).width > maxW ? breakLong(l) : [l]);
+}
+function txRender() {
+  txCv.width = LCD_W; txCv.height = LCD_H;
+  const text = $('tx-in').value, pad = 4, centre = $('tx-align').value === 'c';
+  let size = +$('tx-size').value, lines;
+  const fit = s => { txCtx.font = TXFONT.replace('%s', s); lines = txWrap(text, LCD_W - 2 * pad); return lines.length * s * 1.15 <= LCD_H - 2 * pad; };
+  if (!size) { size = 64; while (size > 8 && !fit(size)) size -= 2; fit(size); } else fit(size);
+  txCtx.fillStyle = '#000'; txCtx.fillRect(0, 0, LCD_W, LCD_H); txCtx.fillStyle = '#fff'; txCtx.textBaseline = 'top'; txCtx.textAlign = centre ? 'center' : 'left';
+  const lh = size * 1.15, y0 = centre ? Math.max(pad, (LCD_H - lines.length * lh) / 2) : pad;
+  lines.forEach((l, i) => txCtx.fillText(l, centre ? LCD_W / 2 : pad, y0 + i * lh));
+  const px = txCtx.getImageData(0, 0, LCD_W, LCD_H).data, rb = Math.ceil(LCD_W / 8), bytes = new Uint8Array(rb * LCD_H);
+  for (let y = 0; y < LCD_H; y++) for (let x = 0; x < LCD_W; x++) if (px[(y * LCD_W + x) * 4] > 110) bytes[y * rb + (x >> 3)] |= 0x80 >> (x & 7);
+  return bytes;
+}
+const txRgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+function txPreview() {
+  const bytes = txRender(), rb = Math.ceil(LCD_W / 8), cv = $('tx-prev'); cv.width = LCD_W; cv.height = LCD_H;
+  const c = cv.getContext('2d'), img = c.createImageData(LCD_W, LCD_H), fg = txRgb($('tx-fg').value), bg = txRgb($('tx-bg').value);
+  for (let y = 0; y < LCD_H; y++) for (let x = 0; x < LCD_W; x++) { const on = bytes[y * rb + (x >> 3)] & (0x80 >> (x & 7)), k = (y * LCD_W + x) * 4, col = on ? fg : bg; img.data[k] = col[0]; img.data[k + 1] = col[1]; img.data[k + 2] = col[2]; img.data[k + 3] = 255; }
+  c.putImageData(img, 0, 0); cv.style.width = Math.min(LCD_W * 2, 480) + 'px';
+  return bytes;
+}
+let txBusy = false;
+async function txSend() {
+  const bytes = txPreview();
+  if (!connected) { $('tx-stat').textContent = 'Connect to the board first'; return; }
+  if (txBusy) return; txBusy = true; $('tx-stat').textContent = 'sending…';
+  try {
+    let bin = ''; for (const b of bytes) bin += String.fromCharCode(b);
+    const b64 = btoa(bin); await send('imgclr\n');
+    for (let i = 0; i < b64.length; i += 360) { await send('imgb ' + b64.slice(i, i + 360) + '\n'); await sleep(25); }
+    const fg = txRgb($('tx-fg').value), bg = txRgb($('tx-bg').value);
+    await send(`imgshow ${LCD_W} ${LCD_H} ${fg.join(' ')} ${bg.join(' ')}\n`); $('tx-stat').textContent = 'sent ' + bytes.length + ' bytes';
+  } catch (e) { $('tx-stat').textContent = 'failed: ' + e.message; } finally { txBusy = false; }
+}
+let txTimer = null;
+const txChanged = () => { txPreview(); if ($('tx-live').checked) { clearTimeout(txTimer); txTimer = setTimeout(txSend, 700); } };
+['tx-in', 'tx-size', 'tx-align', 'tx-fg', 'tx-bg'].forEach(id => $(id).addEventListener('input', txChanged));
+$('tx-send').onclick = txSend;
+$('tx-clear').onclick = () => { if (!connected) { $('tx-stat').textContent = 'Connect to the board first'; return; } const bg = txRgb($('tx-bg').value); send(`lcd ${bg.join(' ')}\n`); $('tx-stat').textContent = 'cleared'; };
+$('tx-off').onclick = () => { if (!connected) { $('tx-stat').textContent = 'Connect to the board first'; return; } send('lcd 0 0 0\nbl 0\n'); $('tx-stat').textContent = 'screen off'; };
+$('tx-on').onclick = async () => { if (!connected) { $('tx-stat').textContent = 'Connect to the board first'; return; } await send('bl 1\n'); await txSend(); };
+txPreview();
 
 // ---------- BLE-MIDI keyboard ----------
-const MIDI_NAME = 'XiaoS3Plus MIDI';
+const MIDI_NAME = 'XiaoDisplay MIDI';
 const mk = { oct: 0, down: new Map() };
 (function buildKeys() {
   const kb = $('kbd'), nW = 15, w = 100 / nW; let wi = 0;

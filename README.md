@@ -8,7 +8,7 @@
 | [din_meter/](din_meter/) | M5Stack Din Meter v1.1 (ESP32-S3, encoder, RTC, LCD) | demo, README, pin sticker, dashboard |
 | [sticks3/](sticks3/) | M5Stack StickS3 (ESP32-S3, LCD, PMIC, speaker, IR) | demo, README, pinout, dashboard |
 | [atom_matrix/](atom_matrix/) | M5 Atom Matrix (ESP32-PICO-D4, 5×5 RGB LEDs, MPU6886 IMU, button, IR) | demo, README, pinout, dashboard |
-| [xiao_s3_plus/](xiao_s3_plus/) | Seeed XIAO ESP32-S3 Plus (16 MB flash, 8 MB PSRAM, 19 pins, battery charger) | demo, README, pinout, dashboard |
+| [xiao_114_display/](xiao_114_display/) | Seeed XIAO ESP32-S3 Plus with 1.14-inch IPS display (135x240 screen, LSM6DS3 IMU, PDM mic, 3 buttons, battery) | demo, README, board overview, dashboard |
 | [piano/](piano/) | Grand piano web page (PyScript) that plays the BLE-MIDI notes from the dashboards' keyboards | single page |
 
 ## Live dashboard
