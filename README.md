@@ -9,6 +9,7 @@
 | [sticks3/](sticks3/) | M5Stack StickS3 (ESP32-S3, LCD, PMIC, speaker, IR) | demo, README, pinout, dashboard |
 | [atom_matrix/](atom_matrix/) | M5 Atom Matrix (ESP32-PICO-D4, 5×5 RGB LEDs, MPU6886 IMU, button, IR) | demo, README, pinout, dashboard |
 | [xiao_114_display/](xiao_114_display/) | Seeed XIAO ESP32-S3 Plus with 1.14-inch IPS display (135x240 screen, LSM6DS3 IMU, PDM mic, 3 buttons, battery) | demo, README, board overview, dashboard |
+| [speaker/](speaker/) | StickS3 as a BLE-MIDI speaker: 4-voice synth streamed as I2S (Grove port + one header pin) to an amplifier powered from the Grove 5 V | MicroPython program, README |
 | [piano/](piano/) | Grand piano web page (PyScript) that plays the BLE-MIDI notes from the dashboards' keyboards | single page |
 
 ## Live dashboard

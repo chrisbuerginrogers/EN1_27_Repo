@@ -63,6 +63,13 @@
       <label class="hint"><input type="checkbox" id="allbt"> show all Bluetooth devices</label>
       <button id="btn-wmidi" disabled style="display:none">Use a MIDI input (Web MIDI)</button>
     </div>
+    <div class="ctl">
+      <button id="btn-spk" disabled>Send notes to a BLE-MIDI speaker (e.g. StickS3)</button>
+      <label class="hint"><input type="checkbox" id="mutelocal"> mute this page&rsquo;s sound (let the speaker do the playing)</label>
+      <span class="hint" id="spkstat">not connected</span>
+    </div>
+    <div class="hint" style="margin-top:8px">The instrument you choose in step 1 is sent to the speaker too; the StickS3 has 9 synth sounds (piano, bells, organ, pluck, bass, strings, brass, flute, synth) and picks the closest.</div>
+    <div class="hint" style="margin-top:8px">Sending: every note you play on the keys below (or receive from a board) is also written to the speaker. Pick the speaker (e.g. &ldquo;StickS3 Speaker&rdquo;) in the Bluetooth list. With the sound muted you don&rsquo;t need to load an instrument first.</div>
     <div class="hint" style="margin-top:8px">First open a board dashboard, click Enable BLE-MIDI, then pick the board here (e.g. &ldquo;StickS3 MIDI&rdquo;). Do not also connect it in macOS Audio MIDI Setup: a board can only have one Bluetooth connection.</div>
     <div id="log" style="margin-top:8px"></div>
   </section>
@@ -130,7 +137,8 @@ def mark_key(n, on):
     if e: e.classList.toggle("on", on)
 
 def note_on(n, vel):
-    if not buffers: return
+    if not buffers or el("mutelocal").checked:
+        held.add(n); sustained.discard(n); mark_key(n, True); return
     release(n, True)
     base = min(buffers, key=lambda k: abs(k - n))
     t = ctx.currentTime; v = vel / 127
@@ -167,6 +175,7 @@ def all_off():
 
 def handle(status, d1=0, d2=0):
     t = status & 0xF0
+    if spk_ch is not None and t in (0x80, 0x90, 0xB0, 0xE0): send_spk(status, d1, d2)
     if t == 0x90 and d2 > 0:
         note_on(d1, d2); el("last").textContent = "%s on, velocity %d" % (note_name(d1), d2)
     elif t == 0x80 or t == 0x90:
@@ -253,6 +262,7 @@ async def on_start(ev=None): await load_instrument(el("inst").value)
 
 @when("change", "#inst")
 async def on_inst(ev=None):
+    push_program()
     if ctx is not None: await load_instrument(el("inst").value)
 
 @when("input", "#vol")
@@ -286,6 +296,58 @@ async def connect_ble(ev=None):
         el("srcstat").textContent = "Bluetooth: %s" % ble_dev.name; log("connected to %s" % ble_dev.name)
     except Exception as e:
         el("srcstat").textContent = "Bluetooth failed: %s" % e; log("Bluetooth: %s" % e)
+
+# ---------------------------------------------------------------- send to a BLE-MIDI speaker
+import asyncio
+spk_dev = None; spk_ch = None; spk_q = []; spk_busy = False
+
+def send_spk(status, d1, d2):
+    spk_q.append((status, d1, d2))
+    global spk_busy
+    if not spk_busy: spk_busy = True; asyncio.ensure_future(spk_pump())
+
+async def spk_pump():
+    global spk_busy, spk_ch
+    try:
+        while spk_q and spk_ch is not None:
+            ts = int(window.performance.now()) & 0x1FFF
+            pkt = [0x80 | (ts >> 7)]
+            for m in spk_q[:4]:                      # up to 4 messages per packet (fits the default 20-byte BLE limit)
+                pkt += [0x80 | (ts & 0x7F)] + (list(m[:2]) if m[0] & 0xF0 in (0xC0, 0xD0) else list(m))
+            del spk_q[:4]
+            await spk_ch.writeValueWithoutResponse(Uint8Array.new(to_js(pkt)))
+    except Exception as e:
+        log("speaker write: %s" % e)
+    finally:
+        spk_busy = False
+
+# General MIDI program numbers of this page's instruments; the speaker maps them to its own 9 sounds
+GM_PROGRAM = {"piano": 0, "electric_piano_1": 4, "harpsichord": 6, "celesta": 8, "music_box": 10, "vibraphone": 11,
+              "marimba": 12, "acoustic_guitar_nylon": 24, "violin": 40, "cello": 42, "string_ensemble_1": 48,
+              "church_organ": 19, "choir_aahs": 52, "flute": 73, "trumpet": 56}
+def push_program(key=None):
+    key = key or el("inst").value
+    if spk_ch is not None and key in GM_PROGRAM: send_spk(0xC0, GM_PROGRAM[key], 0)
+
+def on_spk_gone(ev=None):
+    global spk_ch
+    spk_ch = None; spk_q.clear(); el("spkstat").textContent = "speaker disconnected"
+
+@when("click", "#btn-spk")
+async def connect_spk(ev=None):
+    global spk_dev, spk_ch
+    try:
+        opts = js({"filters": [{"services": [MIDI_SVC]}], "optionalServices": [MIDI_SVC]})
+        spk_dev = await window.navigator.bluetooth.requestDevice(opts)
+        el("spkstat").textContent = "connecting to %s…" % spk_dev.name
+        spk_dev.addEventListener("gattserverdisconnected", create_proxy(on_spk_gone))
+        server = await spk_dev.gatt.connect()
+        svc = await server.getPrimaryService(MIDI_SVC)
+        spk_ch = await svc.getCharacteristic(MIDI_CHR)
+        el("spkstat").textContent = "sending to %s" % spk_dev.name; log("speaker: %s" % spk_dev.name)
+        push_program()
+    except Exception as e:
+        el("spkstat").textContent = "failed: %s" % e; log("speaker: %s" % e)
 
 # ---------------------------------------------------------------- Web MIDI
 midi_proxy = None
@@ -322,7 +384,7 @@ def build_keys():
             e.style.left = "%.4f%%" % (wi * w - w * 0.3); e.style.width = "%.4f%%" % (w * 0.6); blacks.append(e)
         def down(ev, n=n):
             ev.preventDefault()
-            if not buffers: status("Pick an instrument and click Load first"); return
+            if not buffers and spk_ch is None: status("Pick an instrument and click Load first"); return
             if n not in held: handle(0x90, n, 95)
         def up(ev=None, n=n):
             if n in held: handle(0x80, n, 0)
@@ -336,7 +398,7 @@ build_keys()
 
 # ---------------------------------------------------------------- start-up
 if not hasattr(window.navigator, "bluetooth"): el("unsupported").style.display = "block"
-else: el("btn-ble").disabled = False
+else: el("btn-ble").disabled = False; el("btn-spk").disabled = False
 if hasattr(window.navigator, "requestMIDIAccess"): el("btn-wmidi").disabled = False
 el("btn-start").disabled = False
 status("Ready: pick an instrument and click Load")
