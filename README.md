@@ -9,6 +9,7 @@
 | [sticks3/](sticks3/) | M5Stack StickS3 (ESP32-S3, LCD, PMIC, speaker, IR) | demo, README, pinout, dashboard |
 | [atom_matrix/](atom_matrix/) | M5 Atom Matrix (ESP32-PICO-D4, 5×5 RGB LEDs, MPU6886 IMU, button, IR) | demo, README, pinout, dashboard |
 | [xiao_114_display/](xiao_114_display/) | Seeed XIAO ESP32-S3 Plus with 1.14-inch IPS display (135x240 screen, LSM6DS3 IMU, PDM mic, 3 buttons, battery) | demo, README, board overview, dashboard |
+| [cytron_mini/](cytron_mini/) | Cytron Maker Pi Pico Mini W (RP2040 Pico W, Wi-Fi + BLE, 6 GPIO LEDs, WS2812 RGB LED, piezo buzzer, user button, LiPo charging, 3 Qwiic/STEMMA QT Maker Ports) | demo, README, pinout, dashboard |
 | [speaker/](speaker/) | StickS3 as a BLE-MIDI speaker: 4-voice synth streamed as I2S (Grove port + one header pin) to an amplifier powered from the Grove 5 V | MicroPython program, README |
 | [piano/](piano/) | Grand piano web page (PyScript) that plays the BLE-MIDI notes from the dashboards' keyboards | single page |
 
@@ -22,6 +23,7 @@ Open `index.html` in **Chrome or Edge**, pick a board, press **Connect**, and ch
 - Capsule only: aircraft-style attitude display with a relative yaw heading, and a microphone card with live waveform, spectrum, level meter, recording and WAV download.
 - BLE-MIDI keyboard (all dashboards): a piano keyboard at the bottom; the board advertises as a BLE-MIDI device and sends Note On/Off. `piano/index.html` receives them (Web Bluetooth or Web MIDI) and plays it as a sampled grand piano or one of 14 other instruments.
 - XIAO ESP32-S3 Plus only: every pin's state and history, a live analog-input plot and battery plot, user LED control, and PWM output on any free pin. It has no IMU or screen.
+- Cytron Maker Pi Pico Mini W only: every GPIO's state and history (GP0-GP5 light the board's status LEDs), A0 / A1 analog plot, RGB LED colour, buzzer pitch, PWM on any free pin, and an I2C scan of the three Maker Ports. It has no IMU, screen or battery readout.
 - Atom Matrix only: a 5×5 LED painter (colour, brightness, presets, tilt "bubble"), button state, IR LED burst. It has no battery and no screen.
 - StickS3 only: battery/power-source readout, button states, and controls for the LCD colour, backlight, beep, IR LED, Grove 5 V and charging.
 - Din Meter only: rotary encoder dial and position plot, real-time clock readout with set-from-computer, battery voltage, and LCD colour / backlight / buzzer controls.
