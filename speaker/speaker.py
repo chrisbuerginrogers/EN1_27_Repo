@@ -11,11 +11,12 @@
 # Boot:  mpremote cp speaker.py :main.py
 #
 # Plays from anything that sends BLE-MIDI: ../piano/index.html, macOS Audio MIDI Setup -> Bluetooth, iOS synth apps, a DAW.
-# Understands Note On/Off, Program Change (9 instruments), CC7 volume, CC120/123 all-off, pitch bend (+/- 2 semitones).
+# Understands Note On/Off, Program Change (9 instruments), a drum kit on channel 10, CC7 volume, CC120/123 all-off, pitch bend (+/- 2 semitones).
 # BtnA / BtnB on the stick step through the instruments too.
 
 import time
 import math
+import random
 import array
 import bluetooth
 import binascii
@@ -30,7 +31,9 @@ SCREEN = True                # show instructions and status on the StickS3 LCD
 GROVE_5V = True              # power the amp from the Grove port (PMIC rail, off at every boot)
 RATE = 22050                 # sample rate
 BLOCK = 256                  # samples per mixing block (about 12 ms)
-VOICES = 4
+VOICES = 4                   # melodic voices
+DRUMV = 4                    # extra voices reserved for the drum kit (MIDI channel 10)
+TOTAL = VOICES + DRUMV
 
 _MIDI_SVC = "03B80E5A-EDE8-4B33-A751-6CE34EC4C700"
 _MIDI_CHR = "7772E5DB-3868-4112-A1A9-F2669D106BF3"
@@ -99,19 +102,58 @@ def instrument_for_program(prog):
     return _FAMILY[(prog & 127) >> 3]
 
 
+T_SINE, T_NOISE, T_HAT = N_INST, N_INST + 1, N_INST + 2      # extra tables for the drums: sine, white noise, bright noise
+
+
 def _build_table():
     sine = [math.sin(2 * math.pi * i / 1024) for i in range(1024)]
-    t = array.array("h", bytes(2 * 1024 * N_INST))
+    t = array.array("h", bytes(2 * 1024 * (N_INST + 3)))
     for k, inst in enumerate(INSTRUMENTS):
         harm = inst[1]
         wave = [sum(a * sine[(h * i) & 1023] for h, a in enumerate(harm, 1) if a) for i in range(1024)]
         peak = max(abs(x) for x in wave) or 1
         for i in range(1024):
             t[k * 1024 + i] = int(9000 * wave[i] / peak)
+    random.seed(7)
+    white = [random.getrandbits(15) - 16384 for _ in range(1024)]
+    bright = [white[i] - white[i - 1] for i in range(1024)]     # first difference: removes the low end
+    bpeak = max(abs(x) for x in bright)
+    for i in range(1024):
+        t[T_SINE * 1024 + i] = int(9000 * sine[i])
+        t[T_NOISE * 1024 + i] = int(9000 * white[i] / 16384)
+        t[T_HAT * 1024 + i] = int(9000 * bright[i] / bpeak)
     return t
 
 
 TABLE = _build_table()
+
+
+# ---------------------------------------------------------------- drum kit (General MIDI percussion, channel 10)
+# A drum sound is one or two components: (table, start, end, decay per block, gain, sweep per block)
+#   sine component:  start / end are frequencies in Hz, sliding from start to end (the "thump" of a kick or tom)
+#   noise component: start / end are the read speed through the noise table (1.0 = every sample)
+# One block is about 12 ms, so a decay of 0.93 per block halves the level in about 110 ms.
+def _tom(f):
+    return ((T_SINE, f * 1.6, f, 0.93, 0.9, 0.82),)
+
+
+_KICK = ((T_SINE, 150, 48, 0.93, 1.0, 0.80), (T_NOISE, 0.5, 0.5, 0.6, 0.25, 1.0))
+_SNARE = ((T_NOISE, 1.0, 1.0, 0.88, 0.7, 1.0), (T_SINE, 200, 170, 0.87, 0.6, 0.92))
+_SIDE = ((T_SINE, 400, 400, 0.6, 0.6, 1.0), (T_NOISE, 1.0, 1.0, 0.6, 0.3, 1.0))
+_CLAP = ((T_NOISE, 0.8, 0.8, 0.86, 0.8, 1.0),)
+_HAT = ((T_HAT, 1.0, 1.0, 0.68, 0.6, 1.0),)
+_OPEN = ((T_HAT, 1.0, 1.0, 0.93, 0.5, 1.0),)
+_CRASH = ((T_HAT, 1.0, 1.0, 0.985, 0.55, 1.0), (T_NOISE, 1.3, 1.3, 0.95, 0.15, 1.0))
+_RIDE = ((T_HAT, 1.0, 1.0, 0.97, 0.35, 1.0), (T_SINE, 3300, 3300, 0.95, 0.2, 1.0))
+_TAMB = ((T_HAT, 1.0, 1.0, 0.9, 0.55, 1.0),)
+_COW = ((T_SINE, 560, 560, 0.93, 0.5, 1.0), (T_SINE, 845, 845, 0.93, 0.4, 1.0))
+DRUMS = {
+    35: _KICK, 36: _KICK, 37: _SIDE, 38: _SNARE, 39: _CLAP, 40: _SNARE,
+    41: _tom(80), 43: _tom(100), 45: _tom(125), 47: _tom(155), 48: _tom(190), 50: _tom(230),
+    42: _HAT, 44: _HAT, 46: _OPEN, 49: _CRASH, 57: _CRASH, 51: _RIDE, 59: _RIDE, 53: _RIDE,
+    54: _TAMB, 56: _COW,
+}
+_NO_COMP = (0, 0, 0, 1.0, 0.0, 1.0)
 
 
 # ---------------------------------------------------------------- synth
@@ -137,10 +179,15 @@ def _mix(buf: ptr16, n: int, table: ptr16, offs: ptr32, phases: ptr32, incs: ptr
 
 class Synth:
     def __init__(self):
-        self.phases = array.array("i", [0] * VOICES)
-        self.incs = array.array("i", [0] * VOICES)
-        self.amps = array.array("i", [0] * VOICES)       # output level 0..256, recomputed each block
-        self.offs = array.array("i", [0] * VOICES)       # start of this voice's waveform in TABLE
+        self.phases = array.array("i", [0] * TOTAL)
+        self.incs = array.array("i", [0] * TOTAL)
+        self.amps = array.array("i", [0] * TOTAL)        # output level 0..256, recomputed each block
+        self.offs = array.array("i", [0] * TOTAL)        # start of this voice's waveform in TABLE
+        self.dc = [_NO_COMP] * DRUMV                     # drum voices (mixer slots VOICES..TOTAL-1): component,
+        self.dl = [0.0] * DRUMV                          #   level,
+        self.df = [0.0] * DRUMV                          #   current start/end value,
+        self.dv = [0.0] * DRUMV                          #   velocity,
+        self.da = [0] * DRUMV                            #   age
         self.note = [-1] * VOICES                        # -1 = free / released, else the MIDI note held
         self.vi = [0] * VOICES                           # instrument each voice was started with
         self.lvl = [0.0] * VOICES                        # envelope level 0..1
@@ -188,6 +235,27 @@ class Synth:
         self.att[v] = INSTRUMENTS[k][2] > 0              # attack blocks > 0
         self.lvl[v] = 0.0 if self.att[v] else 1.0
 
+    @staticmethod
+    def _dinc(table, f):
+        return int(f * 4294967296 / RATE) if table == T_SINE else int(f * 4194304)
+
+    def drum(self, note, vel):
+        self.clock += 1
+        for c in DRUMS.get(note) or _HAT:
+            d = -1
+            for j in range(DRUMV):
+                if self.dl[j] == 0:
+                    d = j
+                    break
+            if d < 0:
+                d = min(range(DRUMV), key=lambda j: self.da[j])
+            v = VOICES + d
+            self.dc[d], self.dl[d], self.df[d], self.da[d] = c, 1.0, c[1], self.clock
+            self.dv[d] = 0.3 + 0.7 * vel / 127
+            self.offs[v] = c[0] * 1024
+            self.phases[v] = (((note * 7919) << 20) & 0x7FFFFFFF)  # a different noise start for each drum
+            self.incs[v] = self._dinc(c[0], c[1])
+
     def note_off(self, note):
         for i in range(VOICES):
             if self.note[i] == note:
@@ -199,7 +267,9 @@ class Synth:
 
     def handle(self, status, d1, d2):
         kind = status & 0xF0
-        if kind in (0x80, 0x90) and status & 0x0F == 9:  # channel 10 is drums: not supported, ignore
+        if status & 0x0F == 9 and kind in (0x80, 0x90, 0xC0):    # channel 10 is the drum kit
+            if kind == 0x90 and d2:
+                self.drum(d1, d2)                                # drums are one-shots: note-off is ignored
             return
         if kind == 0x90:
             self.note_on(d1, d2)
@@ -239,7 +309,19 @@ class Synth:
                     lv = 0.0
             self.lvl[i] = lv
             self.amps[i] = int(256 * lv * self.vel[i] * self.volume * gain)
-        _mix(self.buf, BLOCK, TABLE, self.offs, self.phases, self.incs, self.amps, VOICES)
+        for d in range(DRUMV):
+            lv = self.dl[d]
+            c = self.dc[d]
+            if lv:
+                lv *= c[3]
+                if lv < 0.004:
+                    lv = 0.0
+                f = c[2] + (self.df[d] - c[2]) * c[5]
+                self.df[d] = f
+                self.incs[VOICES + d] = self._dinc(c[0], f)
+            self.dl[d] = lv
+            self.amps[VOICES + d] = int(256 * lv * self.dv[d] * self.volume * c[4])
+        _mix(self.buf, BLOCK, TABLE, self.offs, self.phases, self.incs, self.amps, TOTAL)
         return self.buf
 
 
@@ -400,7 +482,7 @@ def main():
             for status, d1, d2 in midi.messages():
                 synth.handle(status, d1, d2)
                 if status & 0xF0 == 0x90 and d2:
-                    last = note_name(d1)
+                    last = "DRUM" if status & 0x0F == 9 else note_name(d1)
             if btns is not None:
                 a, b = btns.a.is_pressed(), btns.b.is_pressed()
                 if (a and not was[0]) or (b and not was[1]):

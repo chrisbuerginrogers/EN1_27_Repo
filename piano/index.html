@@ -74,6 +74,10 @@
     <div id="log" style="margin-top:8px"></div>
   </section>
   <section class="card">
+    <h2>Drum pads <span class="r hint">sent to the speaker on MIDI channel 10 (connect it above first)</span></h2>
+    <div class="ctl" id="pads" style="margin-top:0"></div>
+  </section>
+  <section class="card">
     <h2>Keyboard <span class="r hint">A0 – C8 · click keys to play · incoming notes light up</span></h2>
     <div class="kwrap"><div id="kbd"></div></div>
   </section>
@@ -176,6 +180,7 @@ def all_off():
 def handle(status, d1=0, d2=0):
     t = status & 0xF0
     if spk_ch is not None and t in (0x80, 0x90, 0xB0, 0xE0): send_spk(status, d1, d2)
+    if status & 0x0F == 9 and t in (0x80, 0x90): return        # channel 10 is drums: the speaker plays them, this page doesn't
     if t == 0x90 and d2 > 0:
         note_on(d1, d2); el("last").textContent = "%s on, velocity %d" % (note_name(d1), d2)
     elif t == 0x80 or t == 0x90:
@@ -348,6 +353,19 @@ async def connect_spk(ev=None):
         push_program()
     except Exception as e:
         el("spkstat").textContent = "failed: %s" % e; log("speaker: %s" % e)
+
+# ---------------------------------------------------------------- drum pads (General MIDI percussion, channel 10)
+PADS = [("Kick", 36), ("Snare", 38), ("Closed hat", 42), ("Open hat", 46), ("Clap", 39), ("Low tom", 41),
+        ("Mid tom", 45), ("High tom", 50), ("Crash", 49), ("Ride", 51), ("Cowbell", 56), ("Tambourine", 54)]
+def hit_pad(note, ev=None):
+    if ev is not None: ev.preventDefault()
+    if spk_ch is None: log("Connect a BLE-MIDI speaker first (the drums play on the speaker)"); return
+    send_spk(0x99, note, 110)
+for label, note in PADS:
+    b = document.createElement("button"); b.textContent = label; b.style.minWidth = "88px"
+    b.addEventListener("mousedown", create_proxy(lambda ev, n=note: hit_pad(n, ev)))
+    b.addEventListener("touchstart", create_proxy(lambda ev, n=note: hit_pad(n, ev)))
+    el("pads").appendChild(b)
 
 # ---------------------------------------------------------------- Web MIDI
 midi_proxy = None
