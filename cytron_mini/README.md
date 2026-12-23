@@ -58,6 +58,10 @@ The BLE-MIDI keyboard makes the board advertise as "MakerPicoMini MIDI". Tick "a
 
 ## Test status
 
-Written from the datasheet and from the other boards' dashboards. **Not yet run on a board.** What was checked: the streamer and the demo compile as Python, the page's JavaScript parses, and the dashboard renders its controls and charts in `?demo=1` mode.
+Tested on a board on 2026-12-23. It arrived with MicroPython 1.23.0 and an empty filesystem; I put it in the bootloader with `mpremote ... bootloader` and copied `RPI_PICO_W-20260824-v1.29.0.uf2` onto `RPI-RP2`. Results:
 
-Still to check on hardware: flashing, the streamer starting over the raw REPL, the RGB LED colour order, button polarity, the buzzer, PWM on a pin, Wi-Fi scan and join, the I2C scan with a module, BLE-MIDI, and the RP2040 temperature reading.
+- The dashboard's streamer uploads over the raw REPL exactly as the page does it, starts, and streams about 25 lines a second (button released reads high, A0 / A1 float near 0.6 V, chip temperature 27 - 31 C).
+- Every command was sent over serial and accepted: RGB, buzzer, Pico W LED (on, blink, off), driving GP2 high and low (read back correctly), PWM on GP6, I2C scan of all three Maker Ports (nothing plugged in, so empty lists), Wi-Fi status / scan (found the local networks) / ping (correctly says not connected), BLE-MIDI start, and a MIDI note with the buzzer option. Ctrl-C stops the streamer and returns to the REPL.
+- The demo starts and its first two stages run.
+
+Not checked, because it needs a person looking at or touching the board: that the RGB LED colour order is right, that the buzzer is audible, button polarity (the pin reads high at rest, so low = pressed is expected), an I2C scan with a module, a Wi-Fi join, a BLE-MIDI connection from a computer or phone, and the dashboard page in an actual Chrome session (the Web Serial path itself, as opposed to the serial protocol above).

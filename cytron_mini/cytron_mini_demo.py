@@ -43,7 +43,7 @@ def banner(t): print("\n" + "=" * 8, t, "=" * 8, "(button = next)")
 def info_demo():
     banner("System info")
     import sys, gc
-    print("MicroPython", sys.version.split(";")[-1].strip())
+    print(sys.version.split(";")[-1].strip())
     print("CPU %d MHz, unique id %s" % (machine.freq() // 1000000, machine.unique_id().hex()))
     gc.collect(); print("heap free %d bytes" % gc.mem_free())
     v = ADC(4).read_u16() * 3.3 / 65535
