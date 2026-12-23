@@ -263,8 +263,10 @@
         <button id="bt-pair" class="primary">Pair &amp; connect</button>
         <button id="bt-test">Test tone</button>
         <button id="bt-off">Disconnect</button>
+        <button id="synth-start" title="Copies speaker.py + pico_a2dp.py to the board and runs the full synth: play it from the piano page over BLE-MIDI">Start synth</button>
+        <input type="file" id="synth-files" multiple accept=".py" style="display:none">
       </div>
-      <div class="legend-note">Put the speaker or headphones in pairing mode (usually hold the Bluetooth button until it flashes), press <b>Scan</b> (about 6 s), pick it &mdash; audio devices are marked &#127911; &mdash; and press <b>Pair &amp; connect</b>. Once it says <i>streaming</i>, the buzzer button, the scale and the keyboard below play through the speaker instead of the piezo. Needs the <b>A2DP firmware</b> (Bluetooth Classic) on the board; the stock MicroPython cannot do this. The pairing is only kept until the board resets. Bluetooth audio lags by roughly 150&ndash;300 ms. For the full piano sound, run <code>speaker/pico_a2dp.py</code> and play from the piano page.</div>
+      <div class="legend-note">Put the speaker or headphones in pairing mode (usually hold the Bluetooth button until it flashes), press <b>Scan</b> (about 6 s), pick it &mdash; audio devices are marked &#127911; &mdash; and press <b>Pair &amp; connect</b>. Once it says <i>streaming</i>, the buzzer button, the scale and the keyboard below play through the speaker instead of the piezo. Needs the <b>A2DP firmware</b> (Bluetooth Classic) on the board; the stock MicroPython cannot do this. The pairing is only kept until the board resets. Bluetooth audio lags by roughly 150&ndash;300 ms. For the full piano sound (chords, 9 instruments, drums) press <b>Start synth</b>: it copies <code>speaker.py</code> and <code>pico_a2dp.py</code> to the board, restarts the board, then scans for the speaker, so <b>put the speaker in pairing mode (and clear any old pairing) right before you press it; no need to pair here first</b>, and then you play from the piano page (BLE-MIDI device &ldquo;Pico A2DP&rdquo;). The dashboard stops streaming while the synth runs; <b>Stop streaming</b> or Disconnect ends it.</div>
     </section>
     <section class="card" id="midi-card" style="grid-column: 1 / -1">
       <h2>BLE-MIDI keyboard <span class="hint" id="midi-state">off</span><a class="r pianolink" href="../piano/index.html" target="_blank" rel="noopener">Open the piano &#8599;</a></h2>
@@ -826,7 +828,7 @@ function i2cMsg(o) {
 
 // ---------- Bluetooth speaker (A2DP) ----------
 const bt = { devs: [] };
-function btReset(has) { bt.devs = []; $('bt-dev').innerHTML = '<option value="">(put the speaker in pairing mode, then press Scan)</option>'; $('bt-state').textContent = has ? 'not paired' : 'needs the A2DP firmware'; }
+function btReset(has) { bt.devs = []; bt.addr = null; $('bt-dev').innerHTML = '<option value="">(put the speaker in pairing mode, then press Scan)</option>'; $('bt-state').textContent = has ? 'not paired' : 'needs the A2DP firmware'; }
 function btMsg(o) {
   if (o.dev) {
     const [addr, cod, rssi, name] = o.dev; if (bt.devs.some(d => d.addr === addr)) return;
@@ -842,9 +844,65 @@ function btMsg(o) {
 }
 const isAudio = d => ((d.cod >> 8) & 0x1f) === 4;
 $('bt-scan').onclick = () => { if (!connected) return log('Connect to the board first.', true); bt.devs = []; $('bt-dev').innerHTML = '<option value="">scanning…</option>'; $('bt-state').textContent = 'scanning for about 6 s…'; send('a2scan\n'); };
-$('bt-pair').onclick = () => { if (!connected) return log('Connect to the board first.', true); const a = $('bt-dev').value; if (!a) return $('bt-state').textContent = 'scan and pick a device first'; $('bt-state').textContent = 'pairing…'; send('a2conn ' + a + '\n'); };
+$('bt-pair').onclick = () => { if (!connected) return log('Connect to the board first.', true); const a = $('bt-dev').value; if (!a) return $('bt-state').textContent = 'scan and pick a device first'; bt.addr = a; $('bt-state').textContent = 'pairing…'; send('a2conn ' + a + '\n'); };
 $('bt-off').onclick = () => { if (connected) send('a2off\n'); };
 $('bt-test').onclick = async () => { if (!connected) return; await send('a2tone 440\n'); await sleep(900); await send('a2tone 0\n'); };
+
+// ---------- Start synth: copy speaker.py + pico_a2dp.py to the board and run pico_a2dp.main() ----------
+async function rawExec(code, ms) {
+  rxTail = ''; await send(code); await send('\x04');
+  if (!await waitFor('OK', 3000)) throw new Error('Board did not accept the command: ' + JSON.stringify(rxTail.slice(-150)));
+  if (ms && !await waitFor('\x04>', ms)) throw new Error('Board did not finish: ' + JSON.stringify(rxTail.slice(-150)));
+  const m = rxTail.replace(/^[\s\S]*?OK/, ''); if (/Traceback/.test(m)) throw new Error(m.replace(/\x04/g, '').trim().split('\n').slice(-2).join(' '));
+}
+async function getSources() {
+  const out = {};
+  try {
+    for (const n of ['speaker', 'pico_a2dp']) { const r = await fetch('../speaker/' + n + '.py'); if (!r.ok) throw new Error(r.status); out[n + '.py'] = await r.text(); }
+    return out;
+  } catch (e) {
+    log('Could not load the files from ../speaker/ (' + e.message + '): pick speaker.py and pico_a2dp.py from the speaker folder.');
+    return await new Promise(res => {
+      const inp = $('synth-files'); inp.value = '';
+      inp.onchange = async () => { const o = {}; for (const f of inp.files) o[f.name] = await f.text(); res(o); };
+      inp.click();
+    });
+  }
+}
+$('synth-start').onclick = async () => {
+  if (!connected) return log('Connect to the board first.', true);
+  if (!hello || !hello.a2dp) return log('This board does not have the A2DP firmware.', true);
+  const src = await getSources();
+  if (!src['speaker.py'] || !src['pico_a2dp.py']) return log('Need both speaker.py and pico_a2dp.py.', true);
+  const btn = $('synth-start'); btn.disabled = true;
+  try {
+    setStatus('Starting synth…', 'busy'); $('bt-state').textContent = 'copying the synth to the board…';
+    let ok = false;
+    for (let i = 0; i < 10 && !ok; i++) {
+      rxTail = ''; await send('\x03'); await sleep(150); await send('\x03'); await waitFor('>>>', 2000);
+      rxTail = ''; await send('\x01'); ok = await waitFor('raw REPL', 1500);
+    }
+    if (!ok) throw new Error('Could not reach the board REPL.');
+    streaming = false;
+    const reboot = async () => { rxTail = ''; await send('\x04'); if (!await waitFor('raw REPL', 6000)) throw new Error('Board did not restart.'); await sleep(200); };
+    await reboot();                       // clean RAM: the synth tables need one big free block
+    for (const [name, text] of Object.entries(src)) {
+      await rawExec(`open(${JSON.stringify(name)},'wb').close()`, 3000);
+      const bytes = new TextEncoder().encode(text);
+      for (let i = 0; i < bytes.length; i += 768) {
+        const b64 = btoa(String.fromCharCode(...bytes.slice(i, i + 768)));
+        await rawExec(`import binascii;f=open(${JSON.stringify(name)},'ab');f.write(binascii.a2b_base64('${b64}'));f.close()`, 5000);
+        $('bt-state').textContent = `copying ${name}: ${Math.min(100, Math.round(100 * (i + 768) / bytes.length))}%`;
+      }
+    }
+    log('Copied speaker.py and pico_a2dp.py to the board.');
+    await reboot();                       // copying fragments RAM, so start from a fresh heap again
+    await rawExec('import pico_a2dp;pico_a2dp.main()', 0);
+    setStatus('Synth running', 'on'); $('stop').disabled = false;
+    $('bt-state').textContent = 'synth running: it connects to the speaker by itself (put it in pairing mode); then play the keys below, or the piano page';
+  } catch (e) { log(e.message, true); setStatus('Error', 'busy'); }
+  btn.disabled = false;
+};
 
 // ---------- demo mode (?demo): synthetic data, no board needed ----------
 if (DEMO) {

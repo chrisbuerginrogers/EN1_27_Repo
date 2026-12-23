@@ -16,15 +16,18 @@
 # The link keys are only kept in RAM, so after every reset the speaker has to be in pairing mode again.
 # Bluetooth audio has a delay of roughly 150 - 300 ms that no program can remove.
 
+import gc
+import speaker as sp                  # synth, instruments, drum kit and BLE-MIDI parser from the StickS3 speaker.
+gc.collect()                          # (imported first on purpose: its wavetables need one big free block of RAM)
 import sys
 import time
+import select
 from machine import Pin
 import neopixel
 import binascii
 import micropython
 import bluetooth
 import a2dp
-import speaker as sp                  # synth, instruments, drum kit and BLE-MIDI parser from the StickS3 speaker
 
 SPEAKER = ""                          # part of the speaker's name, e.g. "JBL"; "" = the strongest audio device found
 NAME = "Pico A2DP"                    # BLE-MIDI name the piano page connects to
@@ -157,7 +160,9 @@ def connect(addr):
     return state
 
 
-def main(test=False):
+def main(test=False, addr=None):
+    """addr: address (6 bytes) of a speaker that is already paired, e.g. handed over by the dashboard's Start synth.
+    It is tried first without scanning, because a speaker that is paired stops showing up in scans."""
     ble = bluetooth.BLE()
     ble.active(True)
     synth = sp.Synth()
@@ -176,15 +181,41 @@ def main(test=False):
         synth.note_on(60, 100)                # audition the new instrument with a middle C
         print("Instrument:", sp.INSTRUMENTS[synth.inst][0])
         show()
+    poll = select.poll()
+    poll.register(sys.stdin, select.POLLIN)
+    line = ""
+
+    def serial_midi():
+        """The dashboard's keyboard sends 'midi 1 <note> <vel>' / 'midi 0 <note> 0' lines over USB serial."""
+        nonlocal line
+        while poll.poll(0):
+            ch = sys.stdin.read(1)
+            if ch == "\n":
+                w = line.split()
+                line = ""
+                if len(w) == 4 and w[0] == "midi":
+                    try:
+                        synth.handle(0x90 if w[1] == "1" else 0x80, int(w[2]), int(w[3]))
+                    except ValueError:
+                        pass
+            elif len(line) < 40:
+                line += ch
+
         return time.ticks_add(time.ticks_ms(), 400)
 
     show()
     print("BLE-MIDI: advertising as %r" % NAME)
-    while True:
+    if addr:
+        print("Reconnecting to %s without scanning..." % fmt(addr))
+        state = connect(addr)
+    else:
+        state = {"streaming": False}
+    while not state["streaming"]:
+        if addr:
+            print("Reconnect failed: put the speaker in pairing mode.")
         state = connect(find_speaker())
-        if state["streaming"]:
-            break
-        print("Could not start streaming, retrying.")
+        if not state["streaming"]:
+            print("Could not start streaming, retrying.")
     if test:
         a2dp.tone(440)
         time.sleep(2)
@@ -202,6 +233,7 @@ def main(test=False):
         while state["streaming"] or not state["failed"]:
             for status, d1, d2 in midi.messages():
                 synth.handle(status, d1, d2)
+            serial_midi()
             now = time.ticks_ms()
             if not btn.value():
                 if not down:
