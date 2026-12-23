@@ -18,6 +18,8 @@
 
 import sys
 import time
+from machine import Pin
+import neopixel
 import binascii
 import micropython
 import bluetooth
@@ -27,6 +29,10 @@ import speaker as sp                  # synth, instruments, drum kit and BLE-MID
 SPEAKER = ""                          # part of the speaker's name, e.g. "JBL"; "" = the strongest audio device found
 NAME = "Pico A2DP"                    # BLE-MIDI name the piano page connects to
 SCAN_MS = 6400
+BUTTON = 20                           # Cytron Maker Pi Pico Mini W user button (low = pressed); short press = next instrument, long press = previous
+LED = 28                              # its WS2812 RGB LED: shows the instrument
+COLORS = ((255, 255, 255), (0, 200, 255), (255, 0, 0), (255, 255, 0), (0, 0, 255),
+          (160, 0, 255), (255, 100, 0), (0, 255, 80), (255, 0, 150))     # one per instrument, same order as speaker.INSTRUMENTS
 TARGET_BLOCKS = 3                     # keep this many blocks queued (each is about 12 ms): less = lower delay, more = fewer glitches
 
 # The synth runs at its native 22.05 kHz (half the CPU of 44.1 kHz) and each block is doubled to the 44.1 kHz stream.
@@ -156,6 +162,23 @@ def main(test=False):
     ble.active(True)
     synth = sp.Synth()
     midi = Midi(ble, NAME)
+    btn = Pin(BUTTON, Pin.IN, Pin.PULL_UP)
+    led = neopixel.NeoPixel(Pin(LED), 1)
+
+    def show():
+        r, g, b = COLORS[synth.inst % len(COLORS)]
+        led[0] = (r // 8, g // 8, b // 8)
+        led.write()
+
+    def pick(step):
+        synth.set_instrument(synth.inst + step)
+        synth.all_off()
+        synth.note_on(60, 100)                # audition the new instrument with a middle C
+        print("Instrument:", sp.INSTRUMENTS[synth.inst][0])
+        show()
+        return time.ticks_add(time.ticks_ms(), 400)
+
+    show()
     print("BLE-MIDI: advertising as %r" % NAME)
     while True:
         state = connect(find_speaker())
@@ -172,15 +195,26 @@ def main(test=False):
     blk = sp.BLOCK * 4                    # bytes per upsampled block: BLOCK samples -> 2 x BLOCK samples x 2 bytes
     up = bytearray(blk)
     last = 0
-    chord_end = time.ticks_add(time.ticks_ms(), 600)
-    chord = True
-    print("Ready: play the piano page.")
+    audition = time.ticks_add(time.ticks_ms(), 600)       # start-up chord length
+    down = 0                                              # when the button went down (0 = up)
+    print("Ready: play the piano page. Button: short press = next instrument, long press = previous.")
     try:
         while state["streaming"] or not state["failed"]:
             for status, d1, d2 in midi.messages():
                 synth.handle(status, d1, d2)
-            if chord and time.ticks_diff(time.ticks_ms(), chord_end) > 0:
-                chord = False
+            now = time.ticks_ms()
+            if not btn.value():
+                if not down:
+                    down = now or 1
+                elif time.ticks_diff(now, down) > 700 and down != -1:     # long press fires while still held
+                    audition = pick(-1)
+                    down = -1
+            elif down:
+                if down != -1:
+                    audition = pick(1)
+                down = 0
+            if audition and time.ticks_diff(now, audition) > 0:
+                audition = 0
                 for n in (60, 64, 67):
                     synth.note_off(n)
             if state["streaming"]:
