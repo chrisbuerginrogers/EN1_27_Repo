@@ -1,0 +1,809 @@
+diff --git a/extmod/btstack/btstack.cmake b/extmod/btstack/btstack.cmake
+index dd416fc..ea8b4cc 100644
+--- a/extmod/btstack/btstack.cmake
++++ b/extmod/btstack/btstack.cmake
+@@ -58,3 +58,29 @@ target_sources(micropy_extmod_btstack INTERFACE
+     ${BTSTACK_LIB_DIR}/src/l2cap.c
+     ${BTSTACK_LIB_DIR}/src/l2cap_signaling.c
+ )
++
++if(MICROPY_BTSTACK_CLASSIC)
++    target_sources(micropy_extmod_btstack INTERFACE
++        ${BTSTACK_LIB_DIR}/src/classic/a2dp.c
++        ${BTSTACK_LIB_DIR}/src/classic/a2dp_source.c
++        ${BTSTACK_LIB_DIR}/src/classic/avdtp.c
++        ${BTSTACK_LIB_DIR}/src/classic/avdtp_acceptor.c
++        ${BTSTACK_LIB_DIR}/src/classic/avdtp_initiator.c
++        ${BTSTACK_LIB_DIR}/src/classic/avdtp_source.c
++        ${BTSTACK_LIB_DIR}/src/classic/avdtp_util.c
++        ${BTSTACK_LIB_DIR}/src/classic/btstack_link_key_db_memory.c
++        ${BTSTACK_LIB_DIR}/src/classic/btstack_sbc_encoder_bluedroid.c
++        ${BTSTACK_LIB_DIR}/src/classic/sdp_server.c
++        ${BTSTACK_LIB_DIR}/src/classic/sdp_util.c
++        ${BTSTACK_LIB_DIR}/src/classic/sdp_client.c
++        ${BTSTACK_LIB_DIR}/src/classic/device_id_server.c
++        ${BTSTACK_LIB_DIR}/3rd-party/bluedroid/encoder/srce/sbc_analysis.c
++        ${BTSTACK_LIB_DIR}/3rd-party/bluedroid/encoder/srce/sbc_dct.c
++        ${BTSTACK_LIB_DIR}/3rd-party/bluedroid/encoder/srce/sbc_dct_coeffs.c
++        ${BTSTACK_LIB_DIR}/3rd-party/bluedroid/encoder/srce/sbc_enc_bit_alloc_mono.c
++        ${BTSTACK_LIB_DIR}/3rd-party/bluedroid/encoder/srce/sbc_enc_bit_alloc_ste.c
++        ${BTSTACK_LIB_DIR}/3rd-party/bluedroid/encoder/srce/sbc_enc_coeffs.c
++        ${BTSTACK_LIB_DIR}/3rd-party/bluedroid/encoder/srce/sbc_encoder.c
++        ${BTSTACK_LIB_DIR}/3rd-party/bluedroid/encoder/srce/sbc_packing.c
++    )
++endif()
+diff --git a/extmod/btstack/btstack_config_common.h b/extmod/btstack/btstack_config_common.h
+index 0f616f7..2afffd3 100644
+--- a/extmod/btstack/btstack_config_common.h
++++ b/extmod/btstack/btstack_config_common.h
+@@ -5,7 +5,9 @@
+ #define ENABLE_BLE
+ #define ENABLE_LE_PERIPHERAL
+ #define ENABLE_LE_CENTRAL
+-// #define ENABLE_CLASSIC
++#if MICROPY_PY_BLUETOOTH_CLASSIC
++#define ENABLE_CLASSIC
++#endif
+ #define ENABLE_L2CAP_LE_CREDIT_BASED_FLOW_CONTROL_MODE
+ #define ENABLE_PRINTF_HEXDUMP
+ // #define ENABLE_LOG_INFO
+@@ -15,7 +17,12 @@
+ // BTstack configuration. buffers, sizes, ...
+ #define HCI_ACL_PAYLOAD_SIZE 1021
+ #define MAX_NR_GATT_CLIENTS 1
++#if MICROPY_PY_BLUETOOTH_CLASSIC
++// One BLE link (e.g. a BLE-MIDI keyboard) plus one Classic link (the speaker).
++#define MAX_NR_HCI_CONNECTIONS 2
++#else
+ #define MAX_NR_HCI_CONNECTIONS 1
++#endif
+ #define MAX_NR_L2CAP_SERVICES  3
+ #define MAX_NR_L2CAP_CHANNELS  3
+ #define MAX_NR_RFCOMM_MULTIPLEXERS 1
+diff --git a/extmod/btstack/modbluetooth_btstack.c b/extmod/btstack/modbluetooth_btstack.c
+index 7694a18..9884d8f 100644
+--- a/extmod/btstack/modbluetooth_btstack.c
++++ b/extmod/btstack/modbluetooth_btstack.c
+@@ -623,6 +623,9 @@ int mp_bluetooth_init(void) {
+     mp_bluetooth_btstack_state = MP_BLUETOOTH_BTSTACK_STATE_STARTING;
+ 
+     l2cap_init();
++    #if MICROPY_PY_BLUETOOTH_CLASSIC
++    mp_bluetooth_btstack_classic_init();
++    #endif
+     le_device_db_init();
+     sm_init();
+ 
+diff --git a/extmod/btstack/modbluetooth_btstack.h b/extmod/btstack/modbluetooth_btstack.h
+index 7f4a182..362cdad 100644
+--- a/extmod/btstack/modbluetooth_btstack.h
++++ b/extmod/btstack/modbluetooth_btstack.h
+@@ -62,6 +62,11 @@ enum {
+ extern volatile int mp_bluetooth_btstack_state;
+ 
+ void mp_bluetooth_btstack_port_init(void);
++
++#if MICROPY_PY_BLUETOOTH_CLASSIC
++// Optional Bluetooth Classic (A2DP source), see modbtclassic.c.
++void mp_bluetooth_btstack_classic_init(void);
++#endif
+ void mp_bluetooth_btstack_port_deinit(void);
+ void mp_bluetooth_btstack_port_start(void);
+ 
+diff --git a/extmod/btstack/modbtclassic.c b/extmod/btstack/modbtclassic.c
+new file mode 100644
+index 0000000..c57db69
+--- /dev/null
++++ b/extmod/btstack/modbtclassic.c
+@@ -0,0 +1,631 @@
++/*
++ * Bluetooth Classic A2DP *source* for MicroPython (BTstack backend).
++ *
++ * Lets a board with a Classic-capable controller (for example the Raspberry Pi Pico W's CYW43439)
++ * find a Bluetooth speaker or headphones, pair with it and stream mono 16-bit 44.1 kHz audio to it.
++ *
++ * Python API (module "a2dp", needs bluetooth.BLE().active(True) first, which starts the shared stack):
++ *
++ *   a2dp.irq(handler)            handler(event, data) is called from the scheduler
++ *   a2dp.scan(ms=5120)           inquiry; events SCAN_RESULT (addr, cod, rssi, name) ... SCAN_DONE ()
++ *   a2dp.connect(addr)           addr is the 6 bytes from SCAN_RESULT; events CONNECTED (status, addr),
++ *                                STREAMING (), SUSPENDED (), DISCONNECTED ()
++ *   a2dp.disconnect()
++ *   a2dp.start() / a2dp.stop()   resume / pause the stream (it starts by itself after connect)
++ *   a2dp.write(buf) -> int       queue mono int16 little-endian PCM at 44100 Hz; returns bytes accepted
++ *   a2dp.space() -> int          bytes that write() would accept right now
++ *   a2dp.level() -> int          bytes waiting to be sent
++ *   a2dp.tone(hz)                built-in sine test tone (0 = off); overrides the queued audio
++ *   a2dp.status() -> tuple       (connected, streaming, packets_sent, underruns, sbc_frame_bytes)
++ *
++ * This file is a MicroPython extmod written for this repo; it follows BTstack's a2dp_source_demo.
++ */
++
++#include "py/runtime.h"
++#include "py/mperrno.h"
++#include "py/mphal.h"
++
++#if MICROPY_PY_BLUETOOTH && MICROPY_BLUETOOTH_BTSTACK && MICROPY_PY_BLUETOOTH_CLASSIC
++
++#include <math.h>
++#include "lib/btstack/src/btstack.h"
++#include "extmod/btstack/modbluetooth_btstack.h"
++
++#define PCM_RING_SIZE 16384          // bytes of queued mono int16 audio (about 186 ms)
++#define SBC_STORAGE_SIZE 1030
++#define AUDIO_TIMEOUT_MS 5
++#define SAMPLE_RATE 44100
++#define MAX_FOUND 12
++
++enum {
++    A2DP_EVT_SCAN_RESULT = 1,
++    A2DP_EVT_SCAN_DONE = 2,
++    A2DP_EVT_CONNECTED = 3,
++    A2DP_EVT_STREAMING = 4,
++    A2DP_EVT_SUSPENDED = 5,
++    A2DP_EVT_DISCONNECTED = 6,
++};
++
++MP_REGISTER_ROOT_POINTER(mp_obj_t a2dp_irq_callback);
++
++typedef struct {
++    bd_addr_t addr;
++    uint32_t cod;
++    int8_t rssi;
++    uint8_t page_scan_mode;
++    uint16_t clock_offset;
++    bool has_name;
++    bool reported;
++    char name[32];
++} found_t;
++
++// ---- state -------------------------------------------------------------------------------------
++static uint8_t sdp_a2dp_source_service_buffer[150];
++static uint8_t media_sbc_codec_configuration[4];
++// Mono only: every sink must support mono SBC, and it halves the encoder work on the RP2040.
++static uint8_t media_sbc_codec_capabilities[] = {
++    (AVDTP_SBC_44100 << 4) | AVDTP_SBC_MONO,
++    0xFF,
++    2, 53
++};
++
++static btstack_packet_callback_registration_t hci_cb_reg;
++static btstack_sbc_encoder_state_t sbc_state;
++static bool classic_ready = false;
++
++static uint16_t a2dp_cid = 0;
++static uint8_t local_seid = 0;
++static bool connected = false;
++static bool streaming = false;
++static bool sbc_ready = false;           // encoder configured
++static int num_channels = 1;
++
++static btstack_timer_source_t audio_timer;
++static uint32_t time_audio_data_sent = 0;
++static uint32_t acc_num_missed_samples = 0;
++static uint32_t samples_ready = 0;
++static int max_media_payload_size = 0;
++static uint32_t rtp_timestamp = 0;
++static uint8_t sbc_storage[SBC_STORAGE_SIZE];
++static uint16_t sbc_storage_count = 0;
++static uint8_t sbc_ready_to_send = 0;
++static uint32_t stat_packets = 0, stat_underruns = 0;
++
++static uint8_t pcm_ring[PCM_RING_SIZE];
++static uint32_t ring_head = 0, ring_tail = 0;   // free-running byte counters
++static uint32_t tone_hz = 0, tone_phase = 0;
++static int16_t sine_table[256];
++
++static found_t found[MAX_FOUND];
++static int found_count = 0;
++static bool scanning = false;
++static bool naming = false;
++static int naming_idx = -1;
++
++// ---- helpers -----------------------------------------------------------------------------------
++static void a2dp_irq(int event, mp_obj_t data) {
++    mp_obj_t cb = MP_STATE_VM(a2dp_irq_callback);
++    if (cb != mp_const_none && cb != MP_OBJ_NULL) {
++        mp_call_function_2_protected(cb, MP_OBJ_NEW_SMALL_INT(event), data);
++    }
++}
++
++static mp_obj_t addr_obj(const uint8_t *a) {
++    return mp_obj_new_bytes(a, 6);
++}
++
++static uint32_t ring_used(void) {
++    return ring_head - ring_tail;
++}
++
++static uint32_t ring_space(void) {
++    return PCM_RING_SIZE - ring_used();
++}
++
++// Fill 'n' mono samples: from the test tone, else from the ring, else silence.
++static void produce_audio(int16_t *out, int n) {
++    if (tone_hz) {
++        uint32_t inc = (uint32_t)(((uint64_t)tone_hz << 32) / SAMPLE_RATE);
++        for (int i = 0; i < n; i++) {
++            out[i] = sine_table[tone_phase >> 24];
++            tone_phase += inc;
++        }
++        return;
++    }
++    uint32_t need = n * 2;
++    if (ring_used() < need) {
++        stat_underruns++;
++        // Play what there is, pad the rest with silence.
++        memset(out, 0, need);
++        uint32_t have = ring_used() & ~1u;
++        for (uint32_t i = 0; i < have; i++) {
++            ((uint8_t *)out)[i] = pcm_ring[(ring_tail + i) % PCM_RING_SIZE];
++        }
++        ring_tail += have;
++        return;
++    }
++    for (uint32_t i = 0; i < need; i++) {
++        ((uint8_t *)out)[i] = pcm_ring[(ring_tail + i) % PCM_RING_SIZE];
++    }
++    ring_tail += need;
++}
++
++static void send_media_packet(void) {
++    int bytes_in_frame = btstack_sbc_encoder_sbc_buffer_length();
++    int bytes_in_storage = sbc_storage_count;
++    uint8_t num_frames = bytes_in_storage / bytes_in_frame;
++    sbc_storage[0] = num_frames;     // SBC media payload header: no fragmentation
++    a2dp_source_stream_send_media_payload_rtp(a2dp_cid, local_seid, 0, rtp_timestamp, sbc_storage, bytes_in_storage + 1);
++    rtp_timestamp += num_frames * btstack_sbc_encoder_num_audio_frames();
++    sbc_storage_count = 0;
++    sbc_ready_to_send = 0;
++    stat_packets++;
++}
++
++static void fill_sbc(void) {
++    unsigned int frames_per_sbc = btstack_sbc_encoder_num_audio_frames();
++    while (samples_ready >= frames_per_sbc
++           && (max_media_payload_size - sbc_storage_count) >= btstack_sbc_encoder_sbc_buffer_length()) {
++        int16_t pcm[256 * 2];
++        produce_audio(pcm, frames_per_sbc);
++        if (num_channels == 2) {
++            for (int i = frames_per_sbc - 1; i >= 0; i--) {
++                pcm[2 * i] = pcm[i];
++                pcm[2 * i + 1] = pcm[i];
++            }
++        }
++        btstack_sbc_encoder_process_data(pcm);
++        uint16_t len = btstack_sbc_encoder_sbc_buffer_length();
++        memcpy(&sbc_storage[1 + sbc_storage_count], btstack_sbc_encoder_sbc_buffer(), len);
++        sbc_storage_count += len;
++        samples_ready -= frames_per_sbc;
++    }
++}
++
++static void audio_timeout_handler(btstack_timer_source_t *timer) {
++    btstack_run_loop_set_timer(timer, AUDIO_TIMEOUT_MS);
++    btstack_run_loop_add_timer(timer);
++    uint32_t now = btstack_run_loop_get_time_ms();
++    uint32_t period = AUDIO_TIMEOUT_MS;
++    if (time_audio_data_sent > 0) {
++        period = now - time_audio_data_sent;
++    }
++    uint32_t n = (period * SAMPLE_RATE) / 1000;
++    acc_num_missed_samples += (period * SAMPLE_RATE) % 1000;
++    while (acc_num_missed_samples >= 1000) {
++        n++;
++        acc_num_missed_samples -= 1000;
++    }
++    time_audio_data_sent = now;
++    samples_ready += n;
++    if (sbc_ready_to_send) {
++        return;
++    }
++    fill_sbc();
++    if ((sbc_storage_count + btstack_sbc_encoder_sbc_buffer_length()) > max_media_payload_size) {
++        sbc_ready_to_send = 1;
++        a2dp_source_stream_endpoint_request_can_send_now(a2dp_cid, local_seid);
++    }
++}
++
++static void timer_start(void) {
++    max_media_payload_size = btstack_min(a2dp_max_media_payload_size(a2dp_cid, local_seid), SBC_STORAGE_SIZE - 1);
++    sbc_storage_count = 0;
++    sbc_ready_to_send = 0;
++    samples_ready = 0;
++    time_audio_data_sent = 0;
++    acc_num_missed_samples = 0;
++    btstack_run_loop_remove_timer(&audio_timer);
++    btstack_run_loop_set_timer_handler(&audio_timer, audio_timeout_handler);
++    btstack_run_loop_set_timer(&audio_timer, AUDIO_TIMEOUT_MS);
++    btstack_run_loop_add_timer(&audio_timer);
++}
++
++static void timer_stop(void) {
++    time_audio_data_sent = 0;
++    acc_num_missed_samples = 0;
++    samples_ready = 0;
++    sbc_storage_count = 0;
++    sbc_ready_to_send = 0;
++    btstack_run_loop_remove_timer(&audio_timer);
++}
++
++// ---- scanning ----------------------------------------------------------------------------------
++static void report_found(found_t *f) {
++    if (f->reported) {
++        return;
++    }
++    f->reported = true;
++    mp_obj_t t[4] = {
++        addr_obj(f->addr),
++        mp_obj_new_int_from_uint(f->cod),
++        MP_OBJ_NEW_SMALL_INT(f->rssi),
++        mp_obj_new_str(f->name, strlen(f->name)),
++    };
++    a2dp_irq(A2DP_EVT_SCAN_RESULT, mp_obj_new_tuple(4, t));
++}
++
++static void next_name_or_done(void) {
++    // Ask for the names of devices that did not put theirs in the inquiry response, one at a time.
++    for (int i = 0; i < found_count; i++) {
++        if (!found[i].has_name && !found[i].reported) {
++            naming = true;
++            naming_idx = i;
++            if (gap_remote_name_request(found[i].addr, found[i].page_scan_mode, found[i].clock_offset | 0x8000) == 0) {
++                return;
++            }
++            report_found(&found[i]);
++        }
++    }
++    naming = false;
++    scanning = false;
++    a2dp_irq(A2DP_EVT_SCAN_DONE, mp_const_none);
++}
++
++// ---- HCI / GAP events --------------------------------------------------------------------------
++static void hci_packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packet, uint16_t size) {
++    (void)channel;
++    (void)size;
++    if (packet_type != HCI_EVENT_PACKET) {
++        return;
++    }
++    bd_addr_t addr;
++    switch (hci_event_packet_get_type(packet)) {
++        case HCI_EVENT_PIN_CODE_REQUEST:
++            // Old (pre-2.1) speakers use legacy pairing with a fixed PIN; 0000 is by far the most common.
++            hci_event_pin_code_request_get_bd_addr(packet, addr);
++            gap_pin_code_response(addr, "0000");
++            break;
++        case GAP_EVENT_INQUIRY_RESULT: {
++            if (!scanning) {
++                break;
++            }
++            gap_event_inquiry_result_get_bd_addr(packet, addr);
++            found_t *f = NULL;
++            for (int i = 0; i < found_count; i++) {
++                if (memcmp(found[i].addr, addr, 6) == 0) {
++                    f = &found[i];
++                }
++            }
++            if (!f) {
++                if (found_count >= MAX_FOUND) {
++                    break;
++                }
++                f = &found[found_count++];
++                memset(f, 0, sizeof(*f));
++                memcpy(f->addr, addr, 6);
++            }
++            f->cod = gap_event_inquiry_result_get_class_of_device(packet);
++            f->page_scan_mode = gap_event_inquiry_result_get_page_scan_repetition_mode(packet);
++            f->clock_offset = gap_event_inquiry_result_get_clock_offset(packet);
++            if (gap_event_inquiry_result_get_rssi_available(packet)) {
++                f->rssi = (int8_t)gap_event_inquiry_result_get_rssi(packet);
++            }
++            if (gap_event_inquiry_result_get_name_available(packet)) {
++                int len = gap_event_inquiry_result_get_name_len(packet);
++                if (len > (int)sizeof(f->name) - 1) {
++                    len = sizeof(f->name) - 1;
++                }
++                memcpy(f->name, gap_event_inquiry_result_get_name(packet), len);
++                f->name[len] = 0;
++                f->has_name = true;
++                report_found(f);
++            }
++            break;
++        }
++        case GAP_EVENT_INQUIRY_COMPLETE:
++            if (scanning) {
++                next_name_or_done();
++            }
++            break;
++        case HCI_EVENT_REMOTE_NAME_REQUEST_COMPLETE:
++            if (naming && naming_idx >= 0 && naming_idx < found_count) {
++                found_t *f = &found[naming_idx];
++                if (hci_event_remote_name_request_complete_get_status(packet) == 0) {
++                    const char *n = hci_event_remote_name_request_complete_get_remote_name(packet);
++                    strncpy(f->name, n, sizeof(f->name) - 1);
++                    f->name[sizeof(f->name) - 1] = 0;
++                    f->has_name = true;
++                }
++                report_found(f);
++                next_name_or_done();
++            }
++            break;
++        default:
++            break;
++    }
++}
++
++// ---- A2DP events -------------------------------------------------------------------------------
++static void a2dp_source_packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packet, uint16_t size) {
++    (void)channel;
++    (void)size;
++    if (packet_type != HCI_EVENT_PACKET || hci_event_packet_get_type(packet) != HCI_EVENT_A2DP_META) {
++        return;
++    }
++    switch (hci_event_a2dp_meta_get_subevent_code(packet)) {
++        case A2DP_SUBEVENT_SIGNALING_CONNECTION_ESTABLISHED: {
++            bd_addr_t addr;
++            a2dp_subevent_signaling_connection_established_get_bd_addr(packet, addr);
++            uint8_t status = a2dp_subevent_signaling_connection_established_get_status(packet);
++            if (status != ERROR_CODE_SUCCESS) {
++                a2dp_cid = 0;
++                connected = false;
++                mp_obj_t t[2] = {MP_OBJ_NEW_SMALL_INT(status), addr_obj(addr)};
++                a2dp_irq(A2DP_EVT_CONNECTED, mp_obj_new_tuple(2, t));
++                break;
++            }
++            a2dp_cid = a2dp_subevent_signaling_connection_established_get_a2dp_cid(packet);
++            connected = true;
++            mp_obj_t t[2] = {MP_OBJ_NEW_SMALL_INT(0), addr_obj(addr)};
++            a2dp_irq(A2DP_EVT_CONNECTED, mp_obj_new_tuple(2, t));
++            break;
++        }
++        case A2DP_SUBEVENT_SIGNALING_MEDIA_CODEC_SBC_CONFIGURATION: {
++            uint16_t cid = avdtp_subevent_signaling_media_codec_sbc_configuration_get_avdtp_cid(packet);
++            if (cid != a2dp_cid) {
++                return;
++            }
++            int channels = a2dp_subevent_signaling_media_codec_sbc_configuration_get_num_channels(packet);
++            int freq = a2dp_subevent_signaling_media_codec_sbc_configuration_get_sampling_frequency(packet);
++            int block_length = a2dp_subevent_signaling_media_codec_sbc_configuration_get_block_length(packet);
++            int subbands = a2dp_subevent_signaling_media_codec_sbc_configuration_get_subbands(packet);
++            int max_bitpool = a2dp_subevent_signaling_media_codec_sbc_configuration_get_max_bitpool_value(packet);
++            uint8_t alloc = a2dp_subevent_signaling_media_codec_sbc_configuration_get_allocation_method(packet);
++            avdtp_channel_mode_t cm = (avdtp_channel_mode_t)a2dp_subevent_signaling_media_codec_sbc_configuration_get_channel_mode(packet);
++            btstack_sbc_channel_mode_t mode;
++            switch (cm) {
++                case AVDTP_CHANNEL_MODE_JOINT_STEREO: mode = SBC_CHANNEL_MODE_JOINT_STEREO; break;
++                case AVDTP_CHANNEL_MODE_STEREO: mode = SBC_CHANNEL_MODE_STEREO; break;
++                case AVDTP_CHANNEL_MODE_DUAL_CHANNEL: mode = SBC_CHANNEL_MODE_DUAL_CHANNEL; break;
++                default: mode = SBC_CHANNEL_MODE_MONO; break;
++            }
++            num_channels = channels;
++            btstack_sbc_encoder_init(&sbc_state, SBC_MODE_STANDARD, block_length, subbands,
++                (btstack_sbc_allocation_method_t)(alloc - 1), freq, max_bitpool, mode);
++            sbc_ready = true;
++            break;
++        }
++        case A2DP_SUBEVENT_STREAM_ESTABLISHED: {
++            if (a2dp_subevent_stream_established_get_status(packet) != ERROR_CODE_SUCCESS) {
++                break;
++            }
++            a2dp_source_start_stream(a2dp_cid, local_seid);
++            break;
++        }
++        case A2DP_SUBEVENT_STREAM_STARTED:
++            streaming = true;
++            timer_start();
++            a2dp_irq(A2DP_EVT_STREAMING, mp_const_none);
++            break;
++        case A2DP_SUBEVENT_STREAMING_CAN_SEND_MEDIA_PACKET_NOW:
++            send_media_packet();
++            break;
++        case A2DP_SUBEVENT_STREAM_SUSPENDED:
++            streaming = false;
++            timer_stop();
++            a2dp_irq(A2DP_EVT_SUSPENDED, mp_const_none);
++            break;
++        case A2DP_SUBEVENT_STREAM_RELEASED:
++            streaming = false;
++            timer_stop();
++            break;
++        case A2DP_SUBEVENT_SIGNALING_CONNECTION_RELEASED:
++            if (a2dp_subevent_signaling_connection_released_get_a2dp_cid(packet) == a2dp_cid) {
++                a2dp_cid = 0;
++                connected = false;
++                streaming = false;
++                sbc_ready = false;
++                timer_stop();
++                a2dp_irq(A2DP_EVT_DISCONNECTED, mp_const_none);
++            }
++            break;
++        default:
++            break;
++    }
++}
++
++// ---- called from mp_bluetooth_init(), before the controller is powered on ----------------------
++void mp_bluetooth_btstack_classic_init(void) {
++    for (int i = 0; i < 256; i++) {
++        sine_table[i] = (int16_t)(12000.0f * sinf(2.0f * 3.14159265f * i / 256.0f));
++    }
++    ring_head = ring_tail = 0;
++    tone_hz = 0;
++    connected = streaming = sbc_ready = scanning = naming = false;
++    a2dp_cid = 0;
++    found_count = 0;
++
++    hci_set_link_key_db(btstack_link_key_db_memory_instance());
++    hci_set_master_slave_policy(0);
++    hci_set_inquiry_mode(INQUIRY_MODE_RSSI_AND_EIR);
++
++    gap_ssp_set_enable(true);
++    gap_ssp_set_io_capability(SSP_IO_CAPABILITY_NO_INPUT_NO_OUTPUT);
++    gap_ssp_set_authentication_requirement(SSP_IO_AUTHREQ_MITM_PROTECTION_NOT_REQUIRED_GENERAL_BONDING);
++    gap_ssp_set_auto_accept(true);
++    gap_set_bondable_mode(1);
++
++    sdp_init();
++    a2dp_source_init();
++    a2dp_source_register_packet_handler(&a2dp_source_packet_handler);
++    avdtp_stream_endpoint_t *ep = a2dp_source_create_stream_endpoint(AVDTP_AUDIO, AVDTP_CODEC_SBC,
++        media_sbc_codec_capabilities, sizeof(media_sbc_codec_capabilities),
++        media_sbc_codec_configuration, sizeof(media_sbc_codec_configuration));
++    if (!ep) {
++        classic_ready = false;
++        return;
++    }
++    local_seid = avdtp_local_seid(ep);
++
++    memset(sdp_a2dp_source_service_buffer, 0, sizeof(sdp_a2dp_source_service_buffer));
++    a2dp_source_create_sdp_record(sdp_a2dp_source_service_buffer, 0x10001, AVDTP_SOURCE_FEATURE_MASK_PLAYER, NULL, NULL);
++    sdp_register_service(sdp_a2dp_source_service_buffer);
++
++    gap_set_local_name("MicroPython A2DP 00:00:00:00:00:00");
++    gap_set_class_of_device(0x200408);
++    gap_connectable_control(1);
++
++    hci_cb_reg.callback = &hci_packet_handler;
++    hci_add_event_handler(&hci_cb_reg);
++    classic_ready = true;
++}
++
++// ---- Python API --------------------------------------------------------------------------------
++static void check_ready(void) {
++    if (!classic_ready) {
++        mp_raise_OSError(MP_ENODEV);   // stack not active (call bluetooth.BLE().active(True)) or built without Classic
++    }
++}
++
++static mp_obj_t a2dp_irq_fn(mp_obj_t cb) {
++    MP_STATE_VM(a2dp_irq_callback) = cb;
++    return mp_const_none;
++}
++static MP_DEFINE_CONST_FUN_OBJ_1(a2dp_irq_obj, a2dp_irq_fn);
++
++static mp_obj_t a2dp_scan(size_t n_args, const mp_obj_t *args) {
++    check_ready();
++    mp_int_t ms = n_args > 0 ? mp_obj_get_int(args[0]) : 5120;
++    int units = ms / 1280;
++    if (units < 1) {
++        units = 1;
++    }
++    if (units > 30) {
++        units = 30;
++    }
++    found_count = 0;
++    scanning = true;
++    naming = false;
++    if (gap_inquiry_start(units) != 0) {
++        scanning = false;
++        mp_raise_OSError(MP_EBUSY);
++    }
++    return mp_const_none;
++}
++static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(a2dp_scan_obj, 0, 1, a2dp_scan);
++
++static mp_obj_t a2dp_connect(mp_obj_t addr_in) {
++    check_ready();
++    mp_buffer_info_t bufinfo;
++    mp_get_buffer_raise(addr_in, &bufinfo, MP_BUFFER_READ);
++    if (bufinfo.len != 6) {
++        mp_raise_ValueError(MP_ERROR_TEXT("addr must be 6 bytes"));
++    }
++    if (scanning) {
++        gap_inquiry_stop();
++        scanning = false;
++    }
++    bd_addr_t addr;
++    memcpy(addr, bufinfo.buf, 6);
++    uint8_t err = a2dp_source_establish_stream(addr, &a2dp_cid);
++    if (err != ERROR_CODE_SUCCESS) {
++        mp_raise_OSError(MP_EIO);
++    }
++    return mp_const_none;
++}
++static MP_DEFINE_CONST_FUN_OBJ_1(a2dp_connect_obj, a2dp_connect);
++
++static mp_obj_t a2dp_disconnect(void) {
++    check_ready();
++    if (a2dp_cid) {
++        a2dp_source_disconnect(a2dp_cid);
++    }
++    return mp_const_none;
++}
++static MP_DEFINE_CONST_FUN_OBJ_0(a2dp_disconnect_obj, a2dp_disconnect);
++
++static mp_obj_t a2dp_start(void) {
++    check_ready();
++    if (connected) {
++        a2dp_source_start_stream(a2dp_cid, local_seid);
++    }
++    return mp_const_none;
++}
++static MP_DEFINE_CONST_FUN_OBJ_0(a2dp_start_obj, a2dp_start);
++
++static mp_obj_t a2dp_stop(void) {
++    check_ready();
++    if (connected) {
++        a2dp_source_pause_stream(a2dp_cid, local_seid);
++    }
++    return mp_const_none;
++}
++static MP_DEFINE_CONST_FUN_OBJ_0(a2dp_stop_obj, a2dp_stop);
++
++static mp_obj_t a2dp_write(mp_obj_t buf_in) {
++    check_ready();
++    mp_buffer_info_t bufinfo;
++    mp_get_buffer_raise(buf_in, &bufinfo, MP_BUFFER_READ);
++    uint32_t n = bufinfo.len & ~1u;
++    if (n > ring_space()) {
++        n = ring_space() & ~1u;
++    }
++    const uint8_t *src = bufinfo.buf;
++    for (uint32_t i = 0; i < n; i++) {
++        pcm_ring[(ring_head + i) % PCM_RING_SIZE] = src[i];
++    }
++    ring_head += n;
++    return MP_OBJ_NEW_SMALL_INT(n);
++}
++static MP_DEFINE_CONST_FUN_OBJ_1(a2dp_write_obj, a2dp_write);
++
++static mp_obj_t a2dp_space(void) {
++    return MP_OBJ_NEW_SMALL_INT(ring_space());
++}
++static MP_DEFINE_CONST_FUN_OBJ_0(a2dp_space_obj, a2dp_space);
++
++static mp_obj_t a2dp_level(void) {
++    return MP_OBJ_NEW_SMALL_INT(ring_used());
++}
++static MP_DEFINE_CONST_FUN_OBJ_0(a2dp_level_obj, a2dp_level);
++
++static mp_obj_t a2dp_tone(mp_obj_t hz) {
++    tone_hz = mp_obj_get_int(hz);
++    return mp_const_none;
++}
++static MP_DEFINE_CONST_FUN_OBJ_1(a2dp_tone_obj, a2dp_tone);
++
++static mp_obj_t a2dp_status(void) {
++    mp_obj_t t[5] = {
++        mp_obj_new_bool(connected),
++        mp_obj_new_bool(streaming),
++        mp_obj_new_int_from_uint(stat_packets),
++        mp_obj_new_int_from_uint(stat_underruns),
++        MP_OBJ_NEW_SMALL_INT(sbc_ready ? btstack_sbc_encoder_sbc_buffer_length() : 0),
++    };
++    return mp_obj_new_tuple(5, t);
++}
++static MP_DEFINE_CONST_FUN_OBJ_0(a2dp_status_obj, a2dp_status);
++
++static const mp_rom_map_elem_t a2dp_globals_table[] = {
++    { MP_ROM_QSTR(MP_QSTR___name__), MP_ROM_QSTR(MP_QSTR_a2dp) },
++    { MP_ROM_QSTR(MP_QSTR_irq), MP_ROM_PTR(&a2dp_irq_obj) },
++    { MP_ROM_QSTR(MP_QSTR_scan), MP_ROM_PTR(&a2dp_scan_obj) },
++    { MP_ROM_QSTR(MP_QSTR_connect), MP_ROM_PTR(&a2dp_connect_obj) },
++    { MP_ROM_QSTR(MP_QSTR_disconnect), MP_ROM_PTR(&a2dp_disconnect_obj) },
++    { MP_ROM_QSTR(MP_QSTR_start), MP_ROM_PTR(&a2dp_start_obj) },
++    { MP_ROM_QSTR(MP_QSTR_stop), MP_ROM_PTR(&a2dp_stop_obj) },
++    { MP_ROM_QSTR(MP_QSTR_write), MP_ROM_PTR(&a2dp_write_obj) },
++    { MP_ROM_QSTR(MP_QSTR_space), MP_ROM_PTR(&a2dp_space_obj) },
++    { MP_ROM_QSTR(MP_QSTR_level), MP_ROM_PTR(&a2dp_level_obj) },
++    { MP_ROM_QSTR(MP_QSTR_tone), MP_ROM_PTR(&a2dp_tone_obj) },
++    { MP_ROM_QSTR(MP_QSTR_status), MP_ROM_PTR(&a2dp_status_obj) },
++    { MP_ROM_QSTR(MP_QSTR_SCAN_RESULT), MP_ROM_INT(A2DP_EVT_SCAN_RESULT) },
++    { MP_ROM_QSTR(MP_QSTR_SCAN_DONE), MP_ROM_INT(A2DP_EVT_SCAN_DONE) },
++    { MP_ROM_QSTR(MP_QSTR_CONNECTED), MP_ROM_INT(A2DP_EVT_CONNECTED) },
++    { MP_ROM_QSTR(MP_QSTR_STREAMING), MP_ROM_INT(A2DP_EVT_STREAMING) },
++    { MP_ROM_QSTR(MP_QSTR_SUSPENDED), MP_ROM_INT(A2DP_EVT_SUSPENDED) },
++    { MP_ROM_QSTR(MP_QSTR_DISCONNECTED), MP_ROM_INT(A2DP_EVT_DISCONNECTED) },
++    { MP_ROM_QSTR(MP_QSTR_SAMPLE_RATE), MP_ROM_INT(SAMPLE_RATE) },
++};
++static MP_DEFINE_CONST_DICT(a2dp_globals, a2dp_globals_table);
++
++const mp_obj_module_t a2dp_module = {
++    .base = { &mp_type_module },
++    .globals = (mp_obj_dict_t *)&a2dp_globals,
++};
++
++MP_REGISTER_MODULE(MP_QSTR_a2dp, a2dp_module);
++
++#endif // MICROPY_PY_BLUETOOTH && MICROPY_BLUETOOTH_BTSTACK && MICROPY_PY_BLUETOOTH_CLASSIC
+diff --git a/ports/rp2/CMakeLists.txt b/ports/rp2/CMakeLists.txt
+index 5e68a71..0f8ae63 100644
+--- a/ports/rp2/CMakeLists.txt
++++ b/ports/rp2/CMakeLists.txt
+@@ -379,6 +379,13 @@ if (MICROPY_BLUETOOTH_BTSTACK)
+     include(${MICROPY_DIR}/extmod/btstack/btstack.cmake)
+     target_link_libraries(${MICROPY_TARGET} micropy_extmod_btstack)
+ 
++    # Optional Bluetooth Classic A2DP source (module "a2dp"): build with MICROPY_BTSTACK_CLASSIC=1
++    if(MICROPY_BTSTACK_CLASSIC)
++        list(APPEND MICROPY_SOURCE_PORT ${MICROPY_DIR}/extmod/btstack/modbtclassic.c)
++        list(APPEND MICROPY_SOURCE_QSTR ${MICROPY_DIR}/extmod/btstack/modbtclassic.c)
++        target_compile_definitions(${MICROPY_TARGET} PRIVATE MICROPY_PY_BLUETOOTH_CLASSIC=1)
++    endif()
++
+     target_compile_definitions(${MICROPY_TARGET} PRIVATE
+         MICROPY_BLUETOOTH_BTSTACK=1
+         "MICROPY_BLUETOOTH_BTSTACK_CONFIG_FILE=\"btstack_inc/btstack_config.h\""
+diff --git a/ports/rp2/Makefile b/ports/rp2/Makefile
+index 3702b03..066ec8b 100644
+--- a/ports/rp2/Makefile
++++ b/ports/rp2/Makefile
+@@ -64,6 +64,10 @@ ifdef MICROPY_HW_FLASH_STORAGE_BYTES
+ CMAKE_ARGS += -DMICROPY_HW_FLASH_STORAGE_BYTES=$(MICROPY_HW_FLASH_STORAGE_BYTES)
+ endif
+ 
++ifdef MICROPY_BTSTACK_CLASSIC
++CMAKE_ARGS += -DMICROPY_BTSTACK_CLASSIC=$(MICROPY_BTSTACK_CLASSIC)
++endif
++
+ ifdef MICROPY_PY_NETWORK_WIZNET5K
+ CMAKE_ARGS += -DMICROPY_PY_NETWORK_WIZNET5K=${MICROPY_PY_NETWORK_WIZNET5K}
+ endif
+diff --git a/ports/rp2/mpbtstackport.c b/ports/rp2/mpbtstackport.c
+index 4d907be..4c7462c 100644
+--- a/ports/rp2/mpbtstackport.c
++++ b/ports/rp2/mpbtstackport.c
+@@ -28,6 +28,7 @@
+ #include "py/mperrno.h"
+ #include "py/mphal.h"
+ 
++#include <stdio.h>
+ #define DEBUG_printf(...)
+ #define BTSTACK_ENABLE_HCI_DUMP (0)
+ 
+@@ -129,11 +130,33 @@ void mp_bluetooth_hci_poll(void) {
+     }
+ }
+ 
++#if BTSTACK_ENABLE_HCI_DUMP
++// Debug HCI trace that prints through MicroPython's own print path (plain printf does not reach USB here).
++static void dbg_reset(void) {}
++static void dbg_packet(uint8_t type, uint8_t in, uint8_t *p, uint16_t len) {
++    const char *n = type == HCI_COMMAND_DATA_PACKET ? "CMD>" : type == HCI_EVENT_PACKET ? "EVT<" : in ? "ACL<" : "ACL>";
++    mp_printf(&mp_plat_print, "%s", n);
++    for (int i = 0; i < len && i < 24; i++) {
++        mp_printf(&mp_plat_print, " %02x", p[i]);
++    }
++    mp_printf(&mp_plat_print, "\n");
++}
++static void dbg_message(int level, const char *fmt, va_list ap) {
++    char buf[120];
++    vsnprintf(buf, sizeof(buf), fmt, ap);
++    mp_printf(&mp_plat_print, "LOG %s\n", buf);
++}
++static const hci_dump_t dbg_dump = { dbg_reset, dbg_packet, dbg_message };
++#endif
++
+ void mp_bluetooth_btstack_port_init(void) {
+     btstack_run_loop_init(&mp_btstack_runloop_rp2);
+ 
+     #if BTSTACK_ENABLE_HCI_DUMP
+-    hci_dump_init(hci_dump_embedded_stdout_get_instance());
++    hci_dump_init(&dbg_dump);
++    hci_dump_enable_packet_log(true);
++    hci_dump_enable_log_level(HCI_DUMP_LOG_LEVEL_INFO, 1);
++    hci_dump_enable_log_level(HCI_DUMP_LOG_LEVEL_ERROR, 1); hci_dump_enable_log_level(HCI_DUMP_LOG_LEVEL_DEBUG, 1);
+     #endif
+ 
+     const hci_transport_t *transport = hci_transport_cyw43_instance();

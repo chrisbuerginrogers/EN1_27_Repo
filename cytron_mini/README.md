@@ -8,8 +8,9 @@ A carrier for a Raspberry Pi Pico W (RP2040, 2 MB flash, 264 KB RAM, CYW43439 Wi
 
 | File | What |
 |---|---|
-| `dashboard.html` | Live Web Serial dashboard (Chrome / Edge): every GPIO's state and history, A0 / A1 analog plot, on-chip temperature, user button, RGB LED colour and brightness, buzzer pitch (and a scale), Pico W LED, drive / pull / PWM on any free pin, I2C scan of the three Maker Ports, Wi-Fi, BLE-MIDI keyboard. `?demo=1` shows synthetic data. |
+| `dashboard.html` | Live Web Serial dashboard (Chrome / Edge): every GPIO's state and history, A0 / A1 analog plot, on-chip temperature, user button, RGB LED colour and brightness, buzzer pitch (and a scale), Pico W LED, drive / pull / PWM on any free pin, I2C scan of the three Maker Ports, Wi-Fi, a **Bluetooth speaker** pairing card (Scan / Pair & connect / Test tone; needs the A2DP firmware), BLE-MIDI keyboard. `?demo=1` shows synthetic data. |
 | `cytron_mini_demo.py` | Seven demos (system info, LED chase, RGB rainbow, buzzer scale, button, analog inputs, Wi-Fi); the user button skips to the next |
+| `a2dp_firmware/` | **Custom MicroPython with Bluetooth Classic**, so the board can pair with a Bluetooth speaker: patches, a ready-built UF2 and notes. Stock MicroPython cannot do this. |
 | `cytron_mini_pinout.png` | Cytron's pinout diagram (cropped from the datasheet) |
 
 ## Setup
@@ -63,5 +64,7 @@ Tested on a board on 2026-12-23. It arrived with MicroPython 1.23.0 and an empty
 - The dashboard's streamer uploads over the raw REPL exactly as the page does it, starts, and streams about 25 lines a second (button released reads high, A0 / A1 float near 0.6 V, chip temperature 27 - 31 C).
 - Every command was sent over serial and accepted: RGB, buzzer, Pico W LED (on, blink, off), driving GP2 high and low (read back correctly), PWM on GP6, I2C scan of all three Maker Ports (nothing plugged in, so empty lists), Wi-Fi status / scan (found the local networks) / ping (correctly says not connected), BLE-MIDI start, and a MIDI note with the buzzer option. Ctrl-C stops the streamer and returns to the REPL.
 - The demo starts and its first two stages run.
+
+Bluetooth speaker pairing was added afterwards and needs the custom firmware in `a2dp_firmware/` (the board in this test now runs it). The scan returns real results; pairing with and streaming to an actual speaker has **not** been tried yet.
 
 Not checked, because it needs a person looking at or touching the board: that the RGB LED colour order is right, that the buzzer is audible, button polarity (the pin reads high at rest, so low = pressed is expected), an I2C scan with a module, a Wi-Fi join, a BLE-MIDI connection from a computer or phone, and the dashboard page in an actual Chrome session (the Web Serial path itself, as opposed to the serial protocol above).

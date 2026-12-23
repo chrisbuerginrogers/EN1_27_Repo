@@ -106,17 +106,19 @@ T_SINE, T_NOISE, T_HAT = N_INST, N_INST + 1, N_INST + 2      # extra tables for 
 
 
 def _build_table():
-    sine = [math.sin(2 * math.pi * i / 1024) for i in range(1024)]
+    # Compact float arrays (4 bytes per value) instead of lists of boxed floats: the tables must also fit on a Pico W.
+    sine = array.array("f", (math.sin(2 * math.pi * i / 1024) for i in range(1024)))
     t = array.array("h", bytes(2 * 1024 * (N_INST + 3)))
     for k, inst in enumerate(INSTRUMENTS):
-        harm = inst[1]
-        wave = [sum(a * sine[(h * i) & 1023] for h, a in enumerate(harm, 1) if a) for i in range(1024)]
+        harm = [(h, a) for h, a in enumerate(inst[1], 1) if a]
+        wave = array.array("f", (sum(a * sine[(h * i) & 1023] for h, a in harm) for i in range(1024)))
         peak = max(abs(x) for x in wave) or 1
         for i in range(1024):
             t[k * 1024 + i] = int(9000 * wave[i] / peak)
+        del wave
     random.seed(7)
-    white = [random.getrandbits(15) - 16384 for _ in range(1024)]
-    bright = [white[i] - white[i - 1] for i in range(1024)]     # first difference: removes the low end
+    white = array.array("h", (random.getrandbits(15) - 16384 for _ in range(1024)))
+    bright = array.array("h", (white[i] - white[i - 1] for i in range(1024)))     # first difference: removes the low end
     bpeak = max(abs(x) for x in bright)
     for i in range(1024):
         t[T_SINE * 1024 + i] = int(9000 * sine[i])
@@ -511,4 +513,5 @@ def main():
         midi.ble.gap_advertise(None)
 
 
-main()
+if __name__ == "__main__":      # importable (the Pico W A2DP version reuses the synth)
+    main()

@@ -83,3 +83,14 @@ Four melodic voices (the oldest is stolen for a fifth note) plus four drum voice
 - Latency is roughly 50 ms (I2S buffer plus one 12 ms block).
 - If `PIN_LRC` G1 is wanted for something else, any free header pin (G2-G8) works.
 - Only one program can use the serial port at a time; MicroPico in VS Code blocks `mpremote`.
+
+## Pico W version: a Bluetooth speaker instead of an I2S amp
+
+`pico_a2dp.py` does the same job on a Raspberry Pi Pico W (for example the Cytron Maker Pi Pico Mini W) with **no amplifier**: the piano page sends BLE-MIDI to the board, the board uses this folder's synth, and streams the result over Bluetooth Classic (A2DP) to any Bluetooth speaker or headphones. It needs the custom firmware in `../cytron_mini/a2dp_firmware/` (stock MicroPython has no Bluetooth Classic).
+
+```
+mpremote cp speaker.py :speaker.py          # the synth lives here
+mpremote run pico_a2dp.py                   # speaker in pairing mode first; "python pico_a2dp.py test" adds a 2 s tone
+```
+
+It scans, connects to the audio device whose name contains `SPEAKER` (set at the top of the file; empty = strongest signal), then advertises as "Pico A2DP" for the piano page. The synth runs at 22.05 kHz and is upsampled to the 44.1 kHz stream; four notes plus a drum use about a third of the Pico's CPU. Expect 150 - 300 ms of Bluetooth delay. Status: the synth, upsampler and scan were run on a Pico W; pairing and sound from a real speaker are untested.

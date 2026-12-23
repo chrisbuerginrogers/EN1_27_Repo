@@ -255,6 +255,17 @@
     </section>
   </div>
   <div class="bottom">
+    <section class="card" id="bt-card" style="grid-column: 1 / -1">
+      <h2>Bluetooth speaker <span class="r hint" id="bt-state">not paired</span></h2>
+      <div class="wf-row">
+        <select id="bt-dev"><option value="">(put the speaker in pairing mode, then press Scan)</option></select>
+        <button id="bt-scan">Scan</button>
+        <button id="bt-pair" class="primary">Pair &amp; connect</button>
+        <button id="bt-test">Test tone</button>
+        <button id="bt-off">Disconnect</button>
+      </div>
+      <div class="legend-note">Put the speaker or headphones in pairing mode (usually hold the Bluetooth button until it flashes), press <b>Scan</b> (about 6 s), pick it &mdash; audio devices are marked &#127911; &mdash; and press <b>Pair &amp; connect</b>. Once it says <i>streaming</i>, the buzzer button, the scale and the keyboard below play through the speaker instead of the piezo. Needs the <b>A2DP firmware</b> (Bluetooth Classic) on the board; the stock MicroPython cannot do this. The pairing is only kept until the board resets. Bluetooth audio lags by roughly 150&ndash;300 ms. For the full piano sound, run <code>speaker/pico_a2dp.py</code> and play from the piano page.</div>
+    </section>
     <section class="card" id="midi-card" style="grid-column: 1 / -1">
       <h2>BLE-MIDI keyboard <span class="hint" id="midi-state">off</span><a class="r pianolink" href="../piano/index.html" target="_blank" rel="noopener">Open the piano &#8599;</a></h2>
       <div class="ctl" style="margin-top:0">
@@ -273,6 +284,11 @@
 import sys, time, select, json, binascii, machine
 from machine import Pin, PWM, ADC, I2C
 import neopixel, network
+try:
+    import a2dp
+except ImportError:
+    a2dp = None
+a2st = 0
 PINS = (0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22)
 FREE = (0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,19,21,22)
 P = [(n, Pin(n)) for n in PINS]
@@ -291,6 +307,9 @@ poll = select.poll(); poll.register(sys.stdin, select.POLLIN)
 blink = 0; bz = None; bzm = 0; bzn = -1; PW = {}
 def tone(f):
     global bz
+    if a2st:
+        a2dp.tone(f)
+        return
     if f <= 0:
         if bz: bz.duty_u16(0)
         return
@@ -310,6 +329,24 @@ def i2cs(k):
     Pin(sda, Pin.IN); Pin(scl, Pin.IN)
     if k == 2: adc_init()
     print('{"i2c":[%d,%s]}' % (k, str(r)))
+def a2j(o): print('{"a2dp":' + json.dumps(o) + '}')
+def a2cb(ev, d):
+    global a2st
+    if ev == a2dp.SCAN_RESULT: a2j({"dev": [binascii.hexlify(d[0]).decode(), d[1], d[2], d[3]]})
+    elif ev == a2dp.SCAN_DONE: a2j({"done": 1})
+    elif ev == a2dp.CONNECTED: a2j({"conn": d[0]})
+    elif ev == a2dp.STREAMING: a2st = 1; a2j({"state": "streaming"})
+    elif ev == a2dp.SUSPENDED: a2st = 0; a2j({"state": "paused"})
+    elif ev == a2dp.DISCONNECTED: a2st = 0; a2j({"state": "disconnected"})
+def a2start():
+    if a2dp is None:
+        a2j({"err": "this firmware has no Bluetooth Classic (a2dp module); flash the A2DP build"})
+        return False
+    import bluetooth
+    b = bluetooth.BLE()
+    if not b.active(): b.active(True)
+    a2dp.irq(a2cb)
+    return True
 def wj(o): print('{"wifi":' + json.dumps(o) + '}')
 sta = network.WLAN(network.STA_IF)
 def wstat():
@@ -356,7 +393,11 @@ def _madv():
 def mid_start(name):
     global _ble, _mh, _madp, _mrsp
     import bluetooth
-    b = bluetooth.BLE(); b.active(False); b.active(True); _mc.clear()
+    if _ble:
+        print('{"midi":{"on":1,"name":"%s","conn":%d}}' % (name, len(_mc))); return
+    b = bluetooth.BLE()
+    if a2dp is None: b.active(False)
+    b.active(True); _mc.clear()
     b.irq(_mirq)
     u = bluetooth.UUID("03B80E5A-EDE8-4B33-A751-6CE34EC4C700")
     ch = (bluetooth.UUID("7772E5DB-3868-4112-A1A9-F2669D106BF3"), bluetooth.FLAG_READ | bluetooth.FLAG_WRITE_NO_RESPONSE | bluetooth.FLAG_NOTIFY)
@@ -391,6 +432,14 @@ def cmd(l):
                 if on: bzn = n; tone(int(440 * 2 ** ((n - 69) / 12)))
                 elif n == bzn: tone(0)
         elif c == "i2c": i2cs(int(w[1]))
+        elif c == "a2scan":
+            if a2start(): a2dp.scan(6400)
+        elif c == "a2conn":
+            if a2start(): a2dp.connect(binascii.unhexlify(w[1]))
+        elif c == "a2off":
+            if a2dp: a2dp.tone(0); a2dp.disconnect()
+        elif c == "a2tone":
+            if a2st: a2dp.tone(int(w[1]))
         elif c == "wstat": wstat()
         elif c == "wscan": wscan()
         elif c == "wconn": wconn(binascii.unhexlify(w[1]).decode(), "" if w[2] == "-" else binascii.unhexlify(w[2]).decode())
@@ -420,7 +469,7 @@ def mask():
         if p.value(): m |= 1 << n
     return m
 period = 40
-print('{"hello":1,"fw":"%s","mhz":%d}' % (sys.version.split(";")[-1].strip(), machine.freq() // 1000000))
+print('{"hello":1,"fw":"%s","mhz":%d,"a2dp":%d}' % (sys.version.split(";")[-1].strip(), machine.freq() // 1000000, 1 if a2dp else 0))
 prev = mask(); edges = 0; last = time.ticks_ms(); bt = last
 while True:
     m = mask(); edges |= m ^ prev; prev = m
@@ -655,9 +704,10 @@ function handleLine(line) {
   if (line[0] === '{') {
     try {
       const o = JSON.parse(line);
-      if (o.hello) { hello = o; midiReset(); wifiOnHello(); $('devinfo').textContent = `MicroPython ${o.fw} · RP2040 at ${o.mhz} MHz`; setStatus('Streaming', 'on'); $('stop').disabled = false; send('bzm ' + ($('midi-bz').checked ? 1 : 0) + '\n'); }
+      if (o.hello) { hello = o; midiReset(); btReset(o.a2dp); wifiOnHello(); $('devinfo').textContent = `MicroPython ${o.fw} · RP2040 at ${o.mhz} MHz`; setStatus('Streaming', 'on'); $('stop').disabled = false; send('bzm ' + ($('midi-bz').checked ? 1 : 0) + '\n'); }
       else if (o.wifi) wifiMsg(o.wifi);
       else if (o.i2c) i2cMsg(o.i2c);
+      else if (o.a2dp) btMsg(o.a2dp);
       else if (o.midi) midiMsg(o.midi);
       else { if (!streaming) { streaming = true; setStatus('Streaming', 'on'); $('stop').disabled = false; } addSample(o); }
       return;
@@ -773,6 +823,28 @@ function i2cMsg(o) {
   const names = ['Port 1', 'Port 2', 'Port 3'], a = o[1];
   $('i2c-out').textContent = names[o[0]] + ': ' + (a.length ? a.map(x => '0x' + x.toString(16).padStart(2, '0')).join(', ') : 'nothing answered');
 }
+
+// ---------- Bluetooth speaker (A2DP) ----------
+const bt = { devs: [] };
+function btReset(has) { bt.devs = []; $('bt-dev').innerHTML = '<option value="">(put the speaker in pairing mode, then press Scan)</option>'; $('bt-state').textContent = has ? 'not paired' : 'needs the A2DP firmware'; }
+function btMsg(o) {
+  if (o.dev) {
+    const [addr, cod, rssi, name] = o.dev; if (bt.devs.some(d => d.addr === addr)) return;
+    bt.devs.push({ addr, cod, rssi, name });
+    bt.devs.sort((a, b) => (isAudio(b) - isAudio(a)) || (b.rssi - a.rssi));
+    const sel = $('bt-dev'); sel.innerHTML = '';
+    for (const d of bt.devs) { const op = document.createElement('option'); op.value = d.addr; op.textContent = `${isAudio(d) ? '\u{1F3A7} ' : ''}${d.name || '(no name)'}  ·  ${d.rssi} dBm`; sel.appendChild(op); }
+    $('bt-state').textContent = `scanning… ${bt.devs.length} found`;
+  } else if (o.done) $('bt-state').textContent = bt.devs.length ? `scan finished: ${bt.devs.length} device${bt.devs.length > 1 ? 's' : ''}` : 'scan finished: nothing found (is it in pairing mode?)';
+  else if ('conn' in o) $('bt-state').textContent = o.conn === 0 ? 'connected, starting the stream…' : `could not connect (status 0x${o.conn.toString(16)}): is it in pairing mode?`;
+  else if (o.state) $('bt-state').textContent = o.state;
+  else if (o.err) { $('bt-state').textContent = o.err; log('Bluetooth: ' + o.err, true); }
+}
+const isAudio = d => ((d.cod >> 8) & 0x1f) === 4;
+$('bt-scan').onclick = () => { if (!connected) return log('Connect to the board first.', true); bt.devs = []; $('bt-dev').innerHTML = '<option value="">scanning…</option>'; $('bt-state').textContent = 'scanning for about 6 s…'; send('a2scan\n'); };
+$('bt-pair').onclick = () => { if (!connected) return log('Connect to the board first.', true); const a = $('bt-dev').value; if (!a) return $('bt-state').textContent = 'scan and pick a device first'; $('bt-state').textContent = 'pairing…'; send('a2conn ' + a + '\n'); };
+$('bt-off').onclick = () => { if (connected) send('a2off\n'); };
+$('bt-test').onclick = async () => { if (!connected) return; await send('a2tone 440\n'); await sleep(900); await send('a2tone 0\n'); };
 
 // ---------- demo mode (?demo): synthetic data, no board needed ----------
 if (DEMO) {
